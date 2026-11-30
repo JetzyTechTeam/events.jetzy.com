@@ -296,6 +296,33 @@ export default function EmailAttendeesPage() {
 	}, [rows, listSearch])
 	const ROW_LIMIT = 300
 
+	// Who is on the Jetzy app (spec 3: "select non-users"). One lookup for every address on the list,
+	// typed and imported ones included. `appUsers` stays null until it answers, so the buttons and the
+	// "Not on Jetzy" tag never guess.
+	const accountKey = useMemo(() => {
+		let h = 0
+		const all = rows.map((r) => r.email).sort().join(",")
+		for (let i = 0; i < all.length; i++) h = (h * 31 + all.charCodeAt(i)) | 0
+		return `${rows.length}:${h}`
+	}, [rows])
+	const { data: appUsers = null } = useQuery<Set<string>>({
+		queryKey: ["attendee-mail-accounts", accountKey],
+		queryFn: async () => {
+			const emails = rows.map((r) => r.email)
+			const found = new Set<string>()
+			for (let i = 0; i < emails.length; i += 3000) {
+				const res = await axios.post("/api/admin/attendee-mail/accounts", { emails: emails.slice(i, i + 3000) })
+				;((res.data?.data?.users as string[]) || []).forEach((e) => found.add(e))
+			}
+			return found
+		},
+		enabled: rows.length > 0,
+		staleTime: 60_000,
+	})
+	const isNonUser = (r: Row) => !!appUsers && !appUsers.has(r.email)
+	const nonUserCount = appUsers ? rows.filter((r) => !appUsers.has(r.email)).length : 0
+	const userCount = appUsers ? rows.length - nonUserCount : 0
+
 	// While a search is on, Select all / none act on the people SHOWN, not on everyone — with 4
 	// showing they used to change all 31 (QA, 2026-11-23).
 	const selectAll = () =>
@@ -309,6 +336,19 @@ export default function EmailAttendeesPage() {
 		setExcluded((prev) => {
 			const next = new Set(searching ? prev : [])
 			;(searching ? visibleRows : rows).forEach((r) => next.add(r.email))
+			return next
+		})
+
+	// "Select non-users" / "Select app users": tick exactly that kind of person and untick the other kind.
+	// Like Select all / none, it acts on the people SHOWN while a search is on (everyone otherwise).
+	const selectKind = (nonUsers: boolean) =>
+		setExcluded((prev) => {
+			const next = new Set(prev)
+			;(searching ? visibleRows : rows).forEach((r) => {
+				const wanted = isNonUser(r) === nonUsers
+				if (wanted) next.delete(r.email)
+				else next.add(r.email)
+			})
 			return next
 		})
 
@@ -789,6 +829,14 @@ export default function EmailAttendeesPage() {
 										{searching ? `Unselect ${visibleRows.length} shown` : "Select none"}
 									</Button>
 								</HStack>
+								<HStack>
+									<Button size="sm" variant="outline" borderColor="#444" color="white" _hover={{ bg: "#2A2A2A" }} onClick={() => selectKind(true)} isDisabled={!appUsers || (searching && visibleRows.length === 0)} title="Tick only the people who are not on the Jetzy app, untick the rest">
+										Select non-users{appUsers ? ` (${nonUserCount})` : ""}
+									</Button>
+									<Button size="sm" variant="outline" borderColor="#444" color="white" _hover={{ bg: "#2A2A2A" }} onClick={() => selectKind(false)} isDisabled={!appUsers || (searching && visibleRows.length === 0)} title="Tick only the people who are on the Jetzy app, untick the rest">
+										Select app users{appUsers ? ` (${userCount})` : ""}
+									</Button>
+								</HStack>
 							</Flex>
 						)}
 
@@ -807,7 +855,10 @@ export default function EmailAttendeesPage() {
 											<Box minW={0} flex="1">
 												<Text fontSize="sm" color="white" noOfLines={1}>{r.name || r.email}</Text>
 												{r.name && <Text fontSize="xs" color="gray.400" noOfLines={1} overflowWrap="anywhere">{r.email}</Text>}
-												<Text fontSize="xs" color="gray.500" noOfLines={2}>{r.labels.join(" · ")}</Text>
+												<Text fontSize="xs" color="gray.500" noOfLines={2}>
+													{r.labels.join(" · ")}
+													{isNonUser(r) ? " · Not on the Jetzy app" : ""}
+												</Text>
 											</Box>
 										</Flex>
 									))}
