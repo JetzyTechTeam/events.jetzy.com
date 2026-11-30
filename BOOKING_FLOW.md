@@ -1,9 +1,17 @@
 # Booking flow — complete contract for the mobile app (front-end + back-end)
 
+**Revision 3 — 2026-11-30.** Adds **bids** ("name your price") and **custom questions per
+ticket**. What changed for a booking: an optional **`bidAmount`** on the booking (read every
+booking's price through `bookingUnitPrice`), bid orders always take the approval-hold shape (B),
+bid-only tickets must never be booked free (your own free checkout included), and
+`event.questions[].ticketIds` scopes a question to some tickets. Details: §18 changelog entries
+dated 2026-11-26 → 2026-11-28, and **`TICKET_SCHEMA.md` Revision 12 §15** (fields, screens, the
+Stripe session, limits, emails, helper code to port). Everything in Revision 2 below still holds.
+
 **Revision 2 — 2026-11-11.** Written for the mobile front-end and back-end engineers.
 Revision 1 was 2026-10-15. **Start with §0** — it lists everything that changed since Revision 1
 and the work the app still has to do. Companion document for tickets: `TICKET_SCHEMA.md`
-Revision 6.
+Revision 12 (bids are §15).
 
 The mobile back-end builds **its own API** on the **same MongoDB** and the **same Stripe account**
 as this web portal (`events.jetzy.com`). Everything below is what that API must do so that a
