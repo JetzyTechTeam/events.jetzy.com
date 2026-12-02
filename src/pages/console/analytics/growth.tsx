@@ -473,6 +473,10 @@ export default function GrowthAnalytics() {
 								    code and never opened their verification email has no membership, and they
 								    are exactly who a campaign report has to show. The gap between "typed" and
 								    "granted" is the number worth acting on. */}
+								<Text fontSize="sm" color="#9C9C9C" mb={4} lineHeight="1.6">
+									The signup forms stopped asking for an invite code on December 2, 2026, when signup became an email + phone + code form. This tab
+									covers signups up to then; new members still redeem these codes when they buy Premium.
+								</Text>
 								<SimpleGrid columns={{ base: 2, sm: 2, lg: 4 }} spacing={{ base: 2, sm: 4 }} mb={6}>
 									<MetricsCard dark compactOnMobile title="Typed a code" value={(sgSummary?.typed ?? 0).toLocaleString()} icon={FiGift} iconColor="#A78BFA" />
 									<MetricsCard dark compactOnMobile title="Verified their email" value={(sgSummary?.verified ?? 0).toLocaleString()} icon={FiUsers} iconColor="#A78BFA" />

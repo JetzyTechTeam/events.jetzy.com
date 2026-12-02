@@ -67,9 +67,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
 		// Only runs when a code is present (no-code signups keep the deferred
 		// JIT-sync path that happens on first login).
 		// An invite code granting free Jetzy Premium is NOT a backend referral code — it lives in
-		// `TRIAL_CODES`, credits nobody, and would just be rejected there. Granted at creation on
-		// this path because the generated password only reaches the person by email: an address
-		// they don't control gets them an account they can't sign into.
+		// `TRIAL_CODES`, credits nobody, and would just be rejected there.
+		// NOTE (2026-12-02): `/jetzyqrsignup` no longer posts here — it signs people in with an emailed
+		// code (`api/auth/verify-login-otp.ts`). The route stays only so a cached old page still works.
 		if (refCode && isSignupTrialCode(refCode)) {
 			await grantSignupTrial({
 				email,
