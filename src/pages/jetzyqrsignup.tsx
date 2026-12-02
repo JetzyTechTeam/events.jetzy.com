@@ -3,7 +3,6 @@ import Head from "next/head"
 import Image from "next/image"
 import Link from "next/link"
 import { GetServerSideProps } from "next"
-import { usePlacesWidget } from "react-google-autocomplete"
 import { useAnalytics } from "@/contexts/AnalyticsContext"
 import EmailCodeSignIn from "@/components/auth/EmailCodeSignIn"
 import { QR_SIGNUP_SOURCE } from "@/lib/qrSignups"
@@ -22,7 +21,7 @@ const PLAY_STORE_LINK = "https://play.google.com/store/apps/details?id=com.icreo
 
 /**
  * The QR landing page. Since 2026-12-02 it is the portal's one sign-in form (`EmailCodeSignIn`):
- * email + phone + location → 6-digit code by email → signed in. A NEW account is recorded as a QR
+ * email + phone → 6-digit code by email → signed in (location field removed 2026-12-03). A NEW account is recorded as a QR
  * signup server-side (`verify-login-otp` writes the `EventUsers` row every QR report counts); an
  * existing member who scans is simply signed in.
  */
@@ -31,74 +30,8 @@ export default function JetzyQRSignup() {
 
     const [view, setView] = useState<ViewState>("SIGNUP")
     const [isNewAccount, setIsNewAccount] = useState(false)
-    const [locationError, setLocationError] = useState("")
-
-    // Location state
-    const [locationText, setLocationText] = useState("")
-    const [locationData, setLocationData] = useState<{
-        lat: number | null
-        lng: number | null
-        placeId: string
-    }>({ lat: null, lng: null, placeId: "" })
-
-    // Google Places Autocomplete — allows both dropdown selection AND manual typing
-    const { ref: locationRef } = usePlacesWidget<HTMLInputElement>({
-        apiKey: process.env.NEXT_PUBLIC_GOOGLE_API_KEY,
-        onPlaceSelected: (place) => {
-            const address = place.formatted_address || place.name || ""
-            const lat = place.geometry?.location?.lat() ?? null
-            const lng = place.geometry?.location?.lng() ?? null
-            const placeId = place.place_id || ""
-
-            setLocationText(address)
-            setLocationData({ lat, lng, placeId })
-            setLocationError("")
-        },
-        options: {
-            fields: ["formatted_address", "geometry", "place_id", "name", "address_components"],
-            // No `types` restriction — allow cities, addresses, landmarks, anything
-        },
-    })
-
-    const requireLocation = () => {
-        if (!locationText.trim()) {
-            setLocationError("Please enter your location.")
-            return false
-        }
-        return true
-    }
-
-    const qrPayload = locationText.trim()
-        ? {
-              location: locationText.trim(),
-              ...(locationData.lat !== null && { latitude: locationData.lat }),
-              ...(locationData.lng !== null && { longitude: locationData.lng }),
-              ...(locationData.placeId && { placeId: locationData.placeId }),
-              ...(sessionId && { signupSessionId: sessionId }),
-          }
-        : undefined
-
-    const locationField = (
-        <div className="w-full">
-            <label htmlFor="signup-location" className="sr-only">Location</label>
-            <input
-                id="signup-location"
-                ref={locationRef}
-                type="text"
-                value={locationText}
-                onChange={(e) => {
-                    setLocationText(e.target.value)
-                    // Reset coords if user types manually (no autocomplete selected)
-                    setLocationData({ lat: null, lng: null, placeId: "" })
-                    if (locationError) setLocationError("")
-                }}
-                placeholder="Enter your location"
-                className="w-full h-[64px] rounded-full border border-gray-200 bg-white px-6 text-base text-gray-900 focus:border-orange-300 focus:ring-4 focus:ring-orange-50/50 outline-none transition-all text-center placeholder:text-gray-400 shadow-sm"
-                autoComplete="off"
-            />
-            {locationError && <p className="mt-1 text-center text-sm text-red-600">{locationError}</p>}
-        </div>
-    )
+    // Marks a NEW account as a QR signup server-side (the QR reports count that row).
+    const qrPayload = { ...(sessionId && { signupSessionId: sessionId }) }
 
     return (
         <div className="relative min-h-screen w-full font-sans text-gray-900 overflow-hidden flex flex-col items-center bg-gradient-to-br from-[#fdf2f8] via-[#f5f3ff] to-[#f0f9ff]">
@@ -139,8 +72,6 @@ export default function JetzyQRSignup() {
                             <div className="w-full max-w-[559px] mb-8">
                                 <EmailCodeSignIn
                                     theme="light"
-                                    extraFields={locationField}
-                                    beforeSend={requireLocation}
                                     qr={qrPayload}
                                     ssoAttribution={{ signupSource: QR_SIGNUP_SOURCE, ...(sessionId && { signupSessionId: sessionId }) }}
                                     onSignedIn={({ isNewUser }) => {

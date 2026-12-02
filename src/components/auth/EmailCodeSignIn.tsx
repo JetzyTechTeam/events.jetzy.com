@@ -14,7 +14,7 @@ export type SignInMethod = "email_code" | "google" | "apple"
 /** What `/jetzyqrsignup` sends with the code so a NEW account lands in the QR report. */
 export type QrSignupPayload = {
 	signupSessionId?: string
-	location: string
+	location?: string
 	latitude?: number
 	longitude?: number
 	placeId?: string

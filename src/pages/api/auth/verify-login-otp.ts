@@ -26,7 +26,8 @@ const schema = zod.object({
 	qr: zod
 		.object({
 			signupSessionId: zod.string().max(200).optional(),
-			location: zod.string().min(1).max(4000),
+			// Optional since the QR page dropped its location field (2026-12-03).
+			location: zod.string().max(4000).optional(),
 			latitude: zod.number().finite().optional(),
 			longitude: zod.number().finite().optional(),
 			placeId: zod.string().max(300).optional(),
@@ -69,7 +70,7 @@ const recordQrSignup = async (email: string, qr: NonNullable<zod.infer<typeof sc
 			email,
 			role: "user",
 			isVerified: true,
-			location: qr.location.trim(),
+			...(qr.location?.trim() && { location: qr.location.trim() }),
 			...(qr.latitude !== undefined && { latitude: qr.latitude }),
 			...(qr.longitude !== undefined && { longitude: qr.longitude }),
 			...(qr.placeId && { placeId: qr.placeId }),
@@ -105,7 +106,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			const field = validation.error.issues[0]?.path?.[0]
 			const message =
 				field === "code" ? "Enter the 6-digit code from your email."
-				: field === "qr" ? "Please choose your location."
 				: field === "email" ? "Please enter a valid email address."
 				: "Something is missing. Please check the form and try again."
 			return sendResponse(res, null, message, false, ResCode.BAD_REQUEST)
