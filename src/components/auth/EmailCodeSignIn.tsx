@@ -8,7 +8,19 @@ import { auth } from "@/configs/firebase"
 import Spinner from "@Jetzy/components/misc/Spinner"
 import { ROUTES } from "@Jetzy/configs/routes"
 import AccountStatusPopup, { AccountStatus, accountStatusFromError } from "@/components/auth/AccountStatusPopup"
-import { AUTH_EVENTS, AuthEventName, isValidPhone, PHONE_ERROR, RESEND_COOLDOWN_SECONDS, TERMS_ERROR } from "@/lib/email-code-auth"
+import {
+	AUTH_EVENTS,
+	AuthEventName,
+	checkPhone,
+	CountryCode,
+	DEFAULT_PHONE_COUNTRY,
+	guessPhoneCountry,
+	isPhoneCountry,
+	listPhoneCountries,
+	PHONE_ERROR,
+	RESEND_COOLDOWN_SECONDS,
+	TERMS_ERROR,
+} from "@/lib/email-code-auth"
 
 export type SignInMethod = "email_code" | "google" | "apple"
 
@@ -65,6 +77,11 @@ const SKINS = {
 		google: "bg-white text-gray-900 ring-gray-300 hover:bg-gray-50",
 		apple: "bg-black text-white ring-gray-700 hover:bg-gray-900",
 		ssoShape: "rounded-md px-3 py-2",
+		phoneRow: "mt-2 flex gap-2",
+		phoneCountry:
+			"relative shrink-0 flex items-center gap-1 rounded-md bg-[#1E1E1E] text-white ring-1 ring-inset ring-app px-3 text-base focus-within:ring-2",
+		phoneInput:
+			"min-w-0 flex-1 text-white bg-[#1E1E1E] dark-autofill [color-scheme:dark] block rounded-md border-0 shadow-sm ring-1 ring-inset ring-app placeholder:text-gray-500 focus:ring-2 focus:ring-inset focus:ring-app text-base p-3",
 	},
 	light: {
 		label: "sr-only",
@@ -81,6 +98,11 @@ const SKINS = {
 		google: "bg-white text-[#1A1A1A] ring-gray-200 hover:bg-gray-50",
 		apple: "bg-white text-[#1A1A1A] ring-gray-200 hover:bg-gray-50",
 		ssoShape: "rounded-full px-4 py-3.5",
+		phoneRow: "flex gap-2",
+		phoneCountry:
+			"relative shrink-0 flex items-center gap-1 h-[64px] rounded-full border border-gray-200 bg-white px-4 text-base text-gray-900 shadow-sm focus-within:border-orange-300 focus-within:ring-4 focus-within:ring-orange-50/50",
+		phoneInput:
+			"min-w-0 flex-1 h-[64px] rounded-full border border-gray-200 bg-white px-6 text-base text-gray-900 focus:border-orange-300 focus:ring-4 focus:ring-orange-50/50 outline-none transition-all placeholder:text-gray-400 shadow-sm",
 	},
 } as const
 
@@ -104,6 +126,12 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 	const [busy, setBusy] = React.useState<null | "send" | "verify" | "google" | "apple">(null)
 	const [error, setError] = React.useState("")
 	const [phoneError, setPhoneError] = React.useState("")
+	// The country picker. Starts on the US for the server render, then the browser's own region.
+	const [phoneCountry, setPhoneCountry] = React.useState<CountryCode>(DEFAULT_PHONE_COUNTRY)
+	// The number as E.164, fixed when the code is sent — the code screen can't change it.
+	const [phoneE164, setPhoneE164] = React.useState("")
+	const phoneCountries = React.useMemo(() => listPhoneCountries(), [])
+	const pickedCountry = phoneCountries.find((c) => c.code === phoneCountry)
 	// Required before a code is sent (the form is also signup). The server refuses the verify without
 	// it and records it on the account as `acceptedTerms` / `acceptedTermsAt`, like ticket checkout.
 	const [acceptedTerms, setAcceptedTerms] = React.useState(false)
@@ -114,6 +142,7 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 
 	React.useEffect(() => {
 		track(AUTH_EVENTS.codeView)
+		setPhoneCountry(guessPhoneCountry())
 	}, [])
 
 	React.useEffect(() => {
@@ -137,7 +166,8 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 			setError("Please enter a valid email address.")
 			return
 		}
-		if (!isValidPhone(phone)) {
+		const checked = checkPhone(phone, phoneCountry)
+		if (!checked.ok) {
 			setPhoneError(PHONE_ERROR)
 			return
 		}
@@ -163,6 +193,7 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 			}
 			track(AUTH_EVENTS.codeSent, { resend: isResend })
 			setVia(json?.data?.via === "portal" ? "portal" : "jetzy")
+			setPhoneE164(checked.e164)
 			setCode("")
 			setStep("code")
 			setCooldown(RESEND_COOLDOWN_SECONDS)
@@ -186,7 +217,7 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 			const res = await fetch("/api/auth/verify-login-otp", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ email: email.trim(), code, phone, via, acceptedTerms, ...(qr ? { qr } : {}) }),
+				body: JSON.stringify({ email: email.trim(), code, phone: phoneE164, via, acceptedTerms, ...(qr ? { qr } : {}) }),
 			})
 			const json = await res.json().catch(() => ({} as any))
 			if (!res.ok || !json?.status || !json?.data?.magicToken) {
@@ -331,21 +362,51 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 						<label htmlFor="auth-phone" className={k.label}>
 							Phone number
 						</label>
-						<input
-							id="auth-phone"
-							name="phone"
-							type="tel"
-							inputMode="tel"
-							autoComplete="tel"
-							value={phone}
-							onChange={(e) => {
-								setPhone(e.target.value)
-								if (phoneError) setPhoneError("")
-							}}
-							onBlur={() => phone && !isValidPhone(phone) && setPhoneError(PHONE_ERROR)}
-							className={k.input}
-							placeholder="+1 212 555 0100"
-						/>
+						<div className={k.phoneRow}>
+							{/* A native select under a compact label: the full country list on a phone's own
+							    picker, while the closed control stays narrow ("PK +92"). */}
+							<div className={k.phoneCountry}>
+								<span aria-hidden="true" className="font-medium">{phoneCountry}</span>
+								<span aria-hidden="true">{pickedCountry?.dial}</span>
+								<span aria-hidden="true" className="text-xs opacity-70">▾</span>
+								<select
+									aria-label="Country code"
+									value={phoneCountry}
+									onChange={(e) => {
+										if (isPhoneCountry(e.target.value)) setPhoneCountry(e.target.value)
+										if (phoneError) setPhoneError("")
+									}}
+									className="absolute inset-0 w-full cursor-pointer opacity-0"
+								>
+									{phoneCountries.map((c) => (
+										<option key={c.code} value={c.code}>
+											{c.name} ({c.dial})
+										</option>
+									))}
+								</select>
+							</div>
+							<input
+								id="auth-phone"
+								name="phone"
+								type="tel"
+								inputMode="tel"
+								autoComplete="tel"
+								value={phone}
+								onChange={(e) => {
+									const value = e.target.value
+									setPhone(value)
+									if (phoneError) setPhoneError("")
+									// A number typed or autofilled WITH its country code moves the picker to match.
+									if (value.trim().startsWith("+")) {
+										const checked = checkPhone(value, phoneCountry)
+										if (checked.ok && checked.country) setPhoneCountry(checked.country)
+									}
+								}}
+								onBlur={() => phone && !checkPhone(phone, phoneCountry).ok && setPhoneError(PHONE_ERROR)}
+								className={k.phoneInput}
+								placeholder="Phone number"
+							/>
+						</div>
 						{phoneError && <span className="text-red-500 text-sm block mt-1">{phoneError}</span>}
 					</div>
 

@@ -7,7 +7,7 @@ import { ensureDbConnected } from "@/configs/database"
 import { EventUsers } from "@/models/eventUsersModal"
 import { consumeAlbumCode, consumeFailureMessage } from "@/lib/album-verification"
 import { verifyBackendLoginCode, verifyFailureMessage } from "@/lib/backend-login-code"
-import { isValidPhone, normalizePhone, PHONE_ERROR, TERMS_ERROR } from "@/lib/email-code-auth"
+import { checkE164, PHONE_ERROR, TERMS_ERROR } from "@/lib/email-code-auth"
 import { generateMagicToken } from "@/lib/magicLink"
 import { escapeRegex, QR_SIGNUP_SOURCE } from "@/lib/qrSignups"
 import { clientKey, isRateLimited } from "@/lib/rate-limit"
@@ -131,7 +131,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 				: "Something is missing. Please check the form and try again."
 			return sendResponse(res, null, message, false, ResCode.BAD_REQUEST)
 		}
-		if (!isValidPhone(validation.data.phone)) {
+		// The form sends E.164 (`+12125550100`) built from its country picker; anything else is refused.
+		const phoneCheck = checkE164(validation.data.phone)
+		if (!phoneCheck.ok) {
 			return sendResponse(res, null, PHONE_ERROR, false, ResCode.BAD_REQUEST)
 		}
 
@@ -142,7 +144,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		await ensureDbConnected()
 
 		const email = validation.data.email.toLowerCase()
-		const phone = normalizePhone(validation.data.phone)
+		const phone = phoneCheck.e164
 		const { qr } = validation.data
 
 		// Someone who already had a portal-only account (`eventusers`, e.g. an old /signup or a ticket

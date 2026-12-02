@@ -7,17 +7,81 @@
  * both import it, so the browser and the server can never disagree about what a valid phone is.
  */
 
-/** Strip the formatting people type (spaces, dashes, dots, brackets); keep a leading `+`. */
-export const normalizePhone = (raw: string): string => {
-	const trimmed = String(raw || "").trim()
-	const plus = trimmed.startsWith("+") ? "+" : ""
-	return plus + trimmed.replace(/\D/g, "")
+import { getCountries, getCountryCallingCode, parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js"
+
+/**
+ * PHONE (2026-12-03): a country picker + the number, validated by `libphonenumber-js` against that
+ * country's real number lengths, and always sent/saved in E.164 (`+12125550100`). The old rule
+ * ("10–15 digits") let a number with no country code through, glued an extension onto the number,
+ * dropped letters silently and read `++212…` as Morocco.
+ */
+export type { CountryCode }
+
+export const DEFAULT_PHONE_COUNTRY: CountryCode = "US"
+
+export type PhoneCountryOption = { code: CountryCode; name: string; dial: string; flag: string }
+
+const flagOf = (code: string) =>
+	code.length === 2 ? String.fromCodePoint(...code.toUpperCase().split("").map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)) : ""
+
+let countryCache: PhoneCountryOption[] | null = null
+
+/** Every country libphonenumber knows, named in English by the runtime, sorted by name. */
+export const listPhoneCountries = (): PhoneCountryOption[] => {
+	if (countryCache) return countryCache
+	let names: { of: (code: string) => string | undefined } | null = null
+	try {
+		names = new Intl.DisplayNames(["en"], { type: "region" })
+	} catch {
+		names = null
+	}
+	countryCache = getCountries()
+		.map((code) => ({ code, name: names?.of(code) || code, dial: `+${getCountryCallingCode(code)}`, flag: flagOf(code) }))
+		.sort((a, b) => a.name.localeCompare(b.name))
+	return countryCache
 }
 
-/** 10–15 digits, optional leading `+` — the same rule ticket checkout uses. */
-export const isValidPhone = (raw: string): boolean => /^\+?\d{10,15}$/.test(normalizePhone(raw))
+export const isPhoneCountry = (code: unknown): code is CountryCode =>
+	typeof code === "string" && (getCountries() as string[]).includes(code)
 
-export const PHONE_ERROR = "Please enter a valid phone number, e.g. +1 212 555 0100."
+/**
+ * The visitor's country from the browser locale (`en-PK` → PK), else the US. Only a starting guess
+ * for the picker — the person can change it, and typing a `+` number overrides it.
+ */
+export const guessPhoneCountry = (): CountryCode => {
+	try {
+		const langs = typeof navigator !== "undefined" ? [...(navigator.languages || []), navigator.language] : []
+		for (const lang of langs) {
+			const region = String(lang || "").split("-")[1]?.toUpperCase()
+			if (isPhoneCountry(region)) return region
+		}
+	} catch {}
+	return DEFAULT_PHONE_COUNTRY
+}
+
+export type PhoneCheck = { ok: true; e164: string; country?: CountryCode } | { ok: false }
+
+/**
+ * The number typed + the picked country → E.164, or not ok. A number typed WITH `+` is read as
+ * international and its own country wins. Letters, extensions and extra `+` signs are refused rather
+ * than silently cleaned up — each one used to save a different number than the person meant.
+ */
+export const checkPhone = (raw: string, country: CountryCode = DEFAULT_PHONE_COUNTRY): PhoneCheck => {
+	const typed = String(raw || "").trim()
+	if (!typed || /[a-z]/i.test(typed) || (typed.match(/\+/g) || []).length > 1 || (typed.includes("+") && !typed.startsWith("+")) || /[^\d\s()+.\-]/.test(typed)) return { ok: false }
+	const parsed = parsePhoneNumberFromString(typed, typed.startsWith("+") ? undefined : country)
+	if (!parsed || parsed.ext || !parsed.isValid()) return { ok: false }
+	return { ok: true, e164: parsed.number, country: parsed.country }
+}
+
+/** Server-side: only an E.164 number (what the form sends) that libphonenumber says is valid. */
+export const checkE164 = (raw: string): PhoneCheck => {
+	const typed = String(raw || "").trim()
+	if (!/^\+\d{6,15}$/.test(typed)) return { ok: false }
+	return checkPhone(typed)
+}
+
+export const PHONE_ERROR = "Please enter a valid phone number for the country you picked."
 
 /** The form is also signup, so the Terms box is required before a code is sent (2026-12-03). */
 export const TERMS_ERROR = "Please agree to the Terms & Conditions to continue."
