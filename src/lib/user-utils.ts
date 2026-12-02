@@ -88,7 +88,12 @@ export async function createOrUpdateUser(userData: UserData) {
             userId = newUser.insertedId
         }
 
-        await db.collection("usersettings").findOneAndUpdate({ user: userId }, { $set: settings }, { upsert: true })
+        // Defaults for a NEW settings row only. This used `$set`, which ran for every existing user
+        // too (every checkout, free ticket — the mobile app's free tickets come through here — and
+        // album guest access) and overwrote their real settings with new-account defaults:
+        // selfie verification turned back to false, blocked users and Select/interest/profile flags
+        // wiped, notification choices reset. `$setOnInsert` writes nothing on an existing row.
+        await db.collection("usersettings").updateOne({ user: userId }, { $setOnInsert: settings }, { upsert: true })
 
         return { userId, email: userData.email }
     } catch (error: unknown) {
