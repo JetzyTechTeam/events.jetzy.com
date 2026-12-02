@@ -262,36 +262,3 @@ export async function parseDraftBody(body: any): Promise<{ fields: DraftFields }
 		},
 	}
 }
-
-/**
- * Which of these addresses belong to someone on the Jetzy app: a `users` account that is not deleted
- * or archived. (`eventusers` — accounts made only for events.jetzy.com — don't count: those people
- * have never opened the app.) Returns lower-cased addresses.
- *
- * Looked up by the address as given and in lower case, so the `email` index is used: one collated or
- * regex match per address would scan the whole collection. A mixed-case address stored that way in
- * `users` is therefore the one thing this can miss — it shows as "not on Jetzy", which only affects
- * which rows the helper buttons tick.
- */
-export async function findJetzyAppAccounts(emails: string[]): Promise<string[]> {
-	const keys = Array.from(new Set(emails.map((e) => guestEmailKey(e)).filter(Boolean)))
-	if (!keys.length) return []
-
-	const { ensureDbConnected } = await import("@/configs/database")
-	await ensureDbConnected()
-	const { Users } = await import("@/models/userModal")
-
-	const variants = Array.from(new Set([...keys, ...emails.map((e) => e.trim()).filter(Boolean)]))
-	const found = new Set<string>()
-	for (let i = 0; i < variants.length; i += 1000) {
-		const rows = await Users.find({
-			email: { $in: variants.slice(i, i + 1000) },
-			isDeleted: { $ne: true },
-			status: { $ne: "archived" },
-		})
-			.select("email")
-			.lean()
-		;(rows as any[]).forEach((u) => found.add(guestEmailKey(String(u.email ?? ""))))
-	}
-	return keys.filter((k) => found.has(k))
-}
