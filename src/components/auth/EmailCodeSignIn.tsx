@@ -6,8 +6,9 @@ import { FcGoogle } from "react-icons/fc"
 import { AiFillApple } from "react-icons/ai"
 import { auth } from "@/configs/firebase"
 import Spinner from "@Jetzy/components/misc/Spinner"
+import { ROUTES } from "@Jetzy/configs/routes"
 import AccountStatusPopup, { AccountStatus, accountStatusFromError } from "@/components/auth/AccountStatusPopup"
-import { AUTH_EVENTS, AuthEventName, isValidPhone, PHONE_ERROR, RESEND_COOLDOWN_SECONDS } from "@/lib/email-code-auth"
+import { AUTH_EVENTS, AuthEventName, isValidPhone, PHONE_ERROR, RESEND_COOLDOWN_SECONDS, TERMS_ERROR } from "@/lib/email-code-auth"
 
 export type SignInMethod = "email_code" | "google" | "apple"
 
@@ -103,6 +104,10 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 	const [busy, setBusy] = React.useState<null | "send" | "verify" | "google" | "apple">(null)
 	const [error, setError] = React.useState("")
 	const [phoneError, setPhoneError] = React.useState("")
+	// Required before a code is sent (the form is also signup). The server refuses the verify without
+	// it and records it on the account as `acceptedTerms` / `acceptedTermsAt`, like ticket checkout.
+	const [acceptedTerms, setAcceptedTerms] = React.useState(false)
+	const [termsError, setTermsError] = React.useState(false)
 	const [cooldown, setCooldown] = React.useState(0)
 	const [accountStatus, setAccountStatus] = React.useState<AccountStatus | null>(null)
 	const codeInputRef = React.useRef<HTMLInputElement>(null)
@@ -137,6 +142,10 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 			return
 		}
 		if (!isResend && beforeSend && !beforeSend()) return
+		if (!acceptedTerms) {
+			setTermsError(true)
+			return
+		}
 
 		if (!isResend) track(AUTH_EVENTS.emailSubmitted)
 		setBusy("send")
@@ -177,7 +186,7 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 			const res = await fetch("/api/auth/verify-login-otp", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ email: email.trim(), code, phone, via, ...(qr ? { qr } : {}) }),
+				body: JSON.stringify({ email: email.trim(), code, phone, via, acceptedTerms, ...(qr ? { qr } : {}) }),
 			})
 			const json = await res.json().catch(() => ({} as any))
 			if (!res.ok || !json?.status || !json?.data?.magicToken) {
@@ -341,6 +350,32 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 					</div>
 
 					{extraFields}
+
+					<div>
+						<label
+							htmlFor="auth-terms"
+							className={`flex items-start gap-2 text-sm cursor-pointer rounded-md ${k.body} ${termsError ? "bg-red-500/10 ring-1 ring-red-500/50 p-2" : ""}`}
+						>
+							<input
+								id="auth-terms"
+								name="acceptedTerms"
+								type="checkbox"
+								checked={acceptedTerms}
+								onChange={(e) => {
+									setAcceptedTerms(e.target.checked)
+									if (e.target.checked) setTermsError(false)
+								}}
+								className="mt-0.5 h-4 w-4 shrink-0 accent-[#F79432]"
+							/>
+							<span>
+								I agree to the{" "}
+								<a href={ROUTES.terms} target="_blank" rel="noopener noreferrer" className={`${k.link} underline`}>
+									Terms &amp; Conditions
+								</a>
+							</span>
+						</label>
+						{termsError && <span className="text-red-500 text-sm block mt-1">{TERMS_ERROR}</span>}
+					</div>
 
 					{error && <p className="text-red-500 text-sm">{error}</p>}
 

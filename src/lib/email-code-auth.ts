@@ -19,6 +19,9 @@ export const isValidPhone = (raw: string): boolean => /^\+?\d{10,15}$/.test(norm
 
 export const PHONE_ERROR = "Please enter a valid phone number, e.g. +1 212 555 0100."
 
+/** The form is also signup, so the Terms box is required before a code is sent (2026-12-03). */
+export const TERMS_ERROR = "Please agree to the Terms & Conditions to continue."
+
 /** Seconds before "Resend code" is offered again. */
 export const RESEND_COOLDOWN_SECONDS = 30
 

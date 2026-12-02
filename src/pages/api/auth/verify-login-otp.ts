@@ -7,7 +7,7 @@ import { ensureDbConnected } from "@/configs/database"
 import { EventUsers } from "@/models/eventUsersModal"
 import { consumeAlbumCode, consumeFailureMessage } from "@/lib/album-verification"
 import { verifyBackendLoginCode, verifyFailureMessage } from "@/lib/backend-login-code"
-import { isValidPhone, normalizePhone, PHONE_ERROR } from "@/lib/email-code-auth"
+import { isValidPhone, normalizePhone, PHONE_ERROR, TERMS_ERROR } from "@/lib/email-code-auth"
 import { generateMagicToken } from "@/lib/magicLink"
 import { escapeRegex, QR_SIGNUP_SOURCE } from "@/lib/qrSignups"
 import { clientKey, isRateLimited } from "@/lib/rate-limit"
@@ -17,6 +17,8 @@ const schema = zod.object({
 	email: zod.string().email(),
 	code: zod.string().regex(/^\d{4,10}$/),
 	phone: zod.string().max(40),
+	/** The form's required Terms box. Recorded on the account like ticket checkout does. */
+	acceptedTerms: zod.literal(true),
 	/** Which code `send-login-otp` sent: "jetzy" = the backend's; "portal" = ours (outage fallback). */
 	via: zod.enum(["jetzy", "portal"]).optional(),
 	/**
@@ -57,6 +59,22 @@ const storedEmail = async (email: string, backendUserId?: string): Promise<strin
 }
 
 /**
+ * The Terms box consent, written where ticket checkout writes it (`createOrUpdateUser`): the latest
+ * acceptance on the account. The backend's own user by id when known, else any account with this
+ * email. Best-effort — consent was given in the form either way; a failed write must not block sign-in.
+ */
+const recordTermsConsent = async (email: string, backendUserId?: string) => {
+	const set = { acceptedTerms: true, acceptedTermsAt: new Date() }
+	try {
+		if (backendUserId) await Users.updateOne({ _id: backendUserId }, { $set: set })
+		else await Users.updateOne(emailFilter(email), { $set: set })
+		await EventUsers.updateOne(emailFilter(email), { $set: set })
+	} catch (err: any) {
+		console.error("[auth/verify-login-otp] terms consent write failed:", err?.message || err)
+	}
+}
+
+/**
  * The QR report's record of a new account. Never written over an existing row: someone who already
  * had a portal account is not a QR signup, and the report has always meant "new accounts".
  * Best-effort — a reporting row must never stand between a person and their session.
@@ -70,6 +88,8 @@ const recordQrSignup = async (email: string, qr: NonNullable<zod.infer<typeof sc
 			email,
 			role: "user",
 			isVerified: true,
+			acceptedTerms: true,
+			acceptedTermsAt: new Date(),
 			...(qr.location?.trim() && { location: qr.location.trim() }),
 			...(qr.latitude !== undefined && { latitude: qr.latitude }),
 			...(qr.longitude !== undefined && { longitude: qr.longitude }),
@@ -105,7 +125,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		if (!validation.success) {
 			const field = validation.error.issues[0]?.path?.[0]
 			const message =
-				field === "code" ? "Enter the 6-digit code from your email."
+				field === "acceptedTerms" ? TERMS_ERROR
+				: field === "code" ? "Enter the 6-digit code from your email."
 				: field === "email" ? "Please enter a valid email address."
 				: "Something is missing. Please check the form and try again."
 			return sendResponse(res, null, message, false, ResCode.BAD_REQUEST)
@@ -132,6 +153,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		let magicToken: string
 		let isNewUser: boolean
 		let firstName: string | undefined
+		let backendUserId: string | undefined
 
 		if (validation.data.via === "portal") {
 			// Outage fallback: our own code. No accessToken, so NextAuth creates/authorizes the backend
@@ -151,6 +173,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			}
 			isNewUser = verified.isNewUser && !hadPortalAccount
 			firstName = verified.firstName
+			backendUserId = verified.userId
 			magicToken = generateMagicToken({
 				email: (await storedEmail(email, verified.userId)) || email,
 				accessToken: verified.accessToken,
@@ -158,6 +181,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 				lastName: verified.lastName,
 			})
 		}
+
+		await recordTermsConsent(email, backendUserId)
 
 		if (isNewUser) {
 			if (qr) await recordQrSignup(email, qr)
