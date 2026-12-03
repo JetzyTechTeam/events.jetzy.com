@@ -16,7 +16,8 @@ import { sendWelcomeEmail } from "@/lib/send-grid"
 const schema = zod.object({
 	email: zod.string().email(),
 	code: zod.string().regex(/^\d{4,10}$/),
-	phone: zod.string().max(40),
+	/** Optional since 2026-12-04 (CEO). When sent it must be a valid E.164 number. */
+	phone: zod.string().max(40).optional(),
 	/**
 	 * The form's Terms box. Required, except on `/jetzyqrsignup`, which shows no box (2026-12-03) —
 	 * checked below once we know whether `qr` was sent. Recorded on the account like ticket checkout.
@@ -136,9 +137,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		if (!validation.data.acceptedTerms && !validation.data.qr) {
 			return sendResponse(res, null, TERMS_ERROR, false, ResCode.BAD_REQUEST)
 		}
-		// The form sends E.164 (`+12125550100`) built from its country picker; anything else is refused.
-		const phoneCheck = checkE164(validation.data.phone)
-		if (!phoneCheck.ok) {
+		// Phone is optional (CEO, 2026-12-04). When given, the form sends E.164 (`+12125550100`) built
+		// from its country picker; anything else is refused rather than dropped.
+		const rawPhone = (validation.data.phone || "").trim()
+		const phoneCheck = rawPhone ? checkE164(rawPhone) : null
+		if (phoneCheck && !phoneCheck.ok) {
 			return sendResponse(res, null, PHONE_ERROR, false, ResCode.BAD_REQUEST)
 		}
 
@@ -149,7 +152,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		await ensureDbConnected()
 
 		const email = validation.data.email.toLowerCase()
-		const phone = phoneCheck.e164
+		const phone = phoneCheck?.ok ? phoneCheck.e164 : undefined
 		const { qr } = validation.data
 
 		// Someone who already had a portal-only account (`eventusers`, e.g. an old /signup or a ticket
@@ -173,7 +176,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			isNewUser = !existing
 			magicToken = generateMagicToken({ email: existing || email })
 		} else {
-			const verified = await verifyBackendLoginCode(email, validation.data.code, { phone, source: "event_portal" })
+			const verified = await verifyBackendLoginCode(email, validation.data.code, { ...(phone && { phone }), source: "event_portal" })
 			if (!verified.ok) {
 				const status = verified.status === 423 || verified.status === 429 ? ResCode.TOO_MANY_REQUESTS : ResCode.BAD_REQUEST
 				return sendResponse(res, { verified: false }, verifyFailureMessage(verified.status, verified.message), false, status)

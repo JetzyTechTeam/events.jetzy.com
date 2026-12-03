@@ -1,5 +1,5 @@
 /**
- * The portal's ONE sign-in form (CEO, 2026-12-02): email + phone → 6-digit code by email → signed in.
+ * The portal's ONE sign-in form (CEO, 2026-12-02): email + optional phone → 6-digit code by email → signed in.
  * Same flow as the hotel site. New and existing people use the same form — the backend's
  * `/v1/accounts/login-code/verify` creates the account when the email is new.
  *

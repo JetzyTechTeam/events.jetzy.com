@@ -115,7 +115,7 @@ const SKINS = {
 /**
  * The portal's ONE sign-in form (CEO, 2026-12-02) — the same flow as the hotel site.
  *
- * Screen 1: email + phone → "Send code". Screen 2: the 6-digit code → "Verify & continue", with
+ * Screen 1: email + optional phone → "Send code". Screen 2: the 6-digit code → "Verify & continue", with
  * "Resend code" (30s cooldown) and "Change email". New and existing people use the same form: the
  * backend creates the account when the email is new. Google / Apple sit underneath (no phone there).
  *
@@ -172,8 +172,11 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 			setError("Please enter a valid email address.")
 			return
 		}
-		const checked = checkPhone(phone, phoneCountry)
-		if (!checked.ok) {
+		// Phone is OPTIONAL (CEO, 2026-12-04): blank is fine, but a number that IS typed must be valid —
+		// half-typed junk is refused rather than silently dropped.
+		const typedPhone = phone.trim()
+		const checked = typedPhone ? checkPhone(typedPhone, phoneCountry) : null
+		if (checked && !checked.ok) {
 			setPhoneError(PHONE_ERROR)
 			return
 		}
@@ -199,7 +202,7 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 			}
 			track(AUTH_EVENTS.codeSent, { resend: isResend })
 			setVia(json?.data?.via === "portal" ? "portal" : "jetzy")
-			setPhoneE164(checked.e164)
+			setPhoneE164(checked?.ok ? checked.e164 : "")
 			setCode("")
 			setStep("code")
 			setCooldown(RESEND_COOLDOWN_SECONDS)
@@ -223,7 +226,7 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 			const res = await fetch("/api/auth/verify-login-otp", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ email: email.trim(), code, phone: phoneE164, via, ...(requireTerms ? { acceptedTerms } : {}), ...(qr ? { qr } : {}) }),
+				body: JSON.stringify({ email: email.trim(), code, ...(phoneE164 ? { phone: phoneE164 } : {}), via, ...(requireTerms ? { acceptedTerms } : {}), ...(qr ? { qr } : {}) }),
 			})
 			const json = await res.json().catch(() => ({} as any))
 			if (!res.ok || !json?.status || !json?.data?.magicToken) {
@@ -366,7 +369,7 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 
 					<div>
 						<label htmlFor="auth-phone" className={k.label}>
-							Phone number
+							Phone number <span className={`font-normal ${k.muted}`}>(optional)</span>
 						</label>
 						<div className={k.phoneRow}>
 							{/* A native select under a compact label: the full country list on a phone's own
@@ -409,7 +412,7 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 								}}
 								onBlur={() => phone && !checkPhone(phone, phoneCountry).ok && setPhoneError(PHONE_ERROR)}
 								className={k.phoneInput}
-								placeholder="Phone number"
+								placeholder="Phone number (optional)"
 							/>
 						</div>
 						{phoneError && <span className="text-red-500 text-sm block mt-1">{phoneError}</span>}

@@ -21,7 +21,7 @@ const PLAY_STORE_LINK = "https://play.google.com/store/apps/details?id=com.icreo
 
 /**
  * The QR landing page. Since 2026-12-02 it is the portal's one sign-in form (`EmailCodeSignIn`):
- * email + phone → 6-digit code by email → signed in (location field removed 2026-12-03). A NEW account is recorded as a QR
+ * email + optional phone → 6-digit code by email → signed in (location field removed 2026-12-03). A NEW account is recorded as a QR
  * signup server-side (`verify-login-otp` writes the `EventUsers` row every QR report counts); an
  * existing member who scans is simply signed in.
  */

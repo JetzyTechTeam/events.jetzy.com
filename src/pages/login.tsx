@@ -25,7 +25,7 @@ export default function LoginPage() {
 	const [hasAttemptedMagicLink, setHasAttemptedMagicLink] = React.useState(false)
 	const [accountStatus, setAccountStatus] = React.useState<'blocked' | 'bounced' | null>(null)
 	const [showPassword, setShowPassword] = React.useState(false)
-	// The email + phone + code form (CEO, 2026-12-02) is what /login OPENS on — new and existing people
+	// The email + optional phone + code form (CEO, 2026-12-02) is what /login OPENS on — new and existing people
 	// alike. The old password form is one link away ("Sign in with your password", or `?mode=password`).
 	// Seeded from the query (present at SSR on a getServerSideProps page), so nothing flashes.
 	const [codeMode, setCodeMode] = React.useState(navigation.query.mode !== "password")

@@ -14,7 +14,7 @@ interface LoginModalProps {
 }
 
 /**
- * The sign-in pop-up on the discussion pages — the same one email + phone + code form as `/login`
+ * The sign-in pop-up on the discussion pages — the same one email + optional phone + code form as `/login`
  * (CEO, 2026-12-02). No password, no separate signup.
  *
  * After signing in the person STAYS on the page they were reading (the props are reloaded so
