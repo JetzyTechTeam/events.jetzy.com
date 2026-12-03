@@ -9,6 +9,7 @@ import { signIn } from "next-auth/react"
 import { unauthorizedOnly } from "@Jetzy/lib/authSession"
 import { ROUTES } from "@Jetzy/configs/routes"
 import { completeSignupValidation } from "@Jetzy/lib/validator/authValidtor"
+import PasswordChecklist from "@/components/auth/PasswordChecklist"
 import Logo from "@Jetzy/assets/logo/logo.png"
 import Spinner from "@Jetzy/components/misc/Spinner"
 import dynamic from "next/dynamic"
@@ -219,6 +220,7 @@ export default function VerifySignupPage() {
 												{showPassword ? <AiOutlineEyeInvisible size={20} /> : <AiOutlineEye size={20} />}
 											</button>
 										</div>
+										<PasswordChecklist password={values?.password || ""} />
 										<ErrorMessage name="password" component="span" className="text-red-500 block mt-1 text-xs" />
 									</div>
 

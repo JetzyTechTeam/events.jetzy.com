@@ -5,6 +5,8 @@ import Link from "next/link"
 import { useRouter } from "next/router"
 import Logo from "@Jetzy/assets/logo/logo.png"
 import { AiOutlineEye, AiOutlineEyeInvisible } from "react-icons/ai"
+import PasswordChecklist from "@/components/auth/PasswordChecklist"
+import { isPasswordStrong, PASSWORD_REQUIREMENTS } from "@/lib/password-rules"
 
 export default function ResetPasswordPage() {
     const router = useRouter()
@@ -22,12 +24,14 @@ export default function ResetPasswordPage() {
         e.preventDefault()
         setError("")
 
-        if (password !== confirm) {
-            setError("Passwords do not match.")
+        // Same rule the login form and the rest of the app use — this page used to accept any 8
+        // characters, which then failed at login.
+        if (!isPasswordStrong(password)) {
+            setError(PASSWORD_REQUIREMENTS)
             return
         }
-        if (password.length < 8) {
-            setError("Password must be at least 8 characters.")
+        if (password !== confirm) {
+            setError("Passwords do not match.")
             return
         }
 
@@ -80,7 +84,8 @@ export default function ResetPasswordPage() {
                                         value={password}
                                         onChange={(e) => setPassword(e.target.value)}
                                         className="block w-full px-3 py-2.5 bg-black black-autofill border border-[#434343] rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#F79432] focus:border-[#F79432] text-sm pr-10"
-                                        placeholder="Minimum 8 characters"
+                                        placeholder="Create a strong password"
+                                        autoComplete="new-password"
                                     />
                                     <button
                                         type="button"
@@ -90,6 +95,7 @@ export default function ResetPasswordPage() {
                                         {showPassword ? <AiOutlineEyeInvisible size={20} /> : <AiOutlineEye size={20} />}
                                     </button>
                                 </div>
+                                <PasswordChecklist password={password} />
                             </div>
                             <div className="relative">
                                 <label className="block text-sm font-medium text-gray-300 mb-1">Confirm Password</label>
@@ -101,6 +107,7 @@ export default function ResetPasswordPage() {
                                         onChange={(e) => setConfirm(e.target.value)}
                                         className="block w-full px-3 py-2.5 bg-black black-autofill border border-[#434343] rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#F79432] focus:border-[#F79432] text-sm pr-10"
                                         placeholder="Re-enter password"
+                                        autoComplete="new-password"
                                     />
                                     <button
                                         type="button"
@@ -110,6 +117,9 @@ export default function ResetPasswordPage() {
                                         {showConfirm ? <AiOutlineEyeInvisible size={20} /> : <AiOutlineEye size={20} />}
                                     </button>
                                 </div>
+                                {confirm.length > 0 && confirm !== password && (
+                                    <p className="mt-1 text-xs text-red-400">Passwords do not match.</p>
+                                )}
                             </div>
                             {error && <p className="text-red-400 text-sm">{error}</p>}
                             <button
