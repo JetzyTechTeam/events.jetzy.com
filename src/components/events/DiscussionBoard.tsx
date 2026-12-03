@@ -103,7 +103,8 @@ const FeedPostCard = ({
 	onDeleteSuccess,
 	onCommentToggle,
 	isCommentsExpanded,
-	eventId
+	eventId,
+	onLoginRequired,
 }: {
 	post: DiscussionPostWithAuthor,
 	onClick: (id: string, editMode?: boolean) => void,
@@ -111,7 +112,9 @@ const FeedPostCard = ({
 	onDeleteSuccess: () => void,
 	onCommentToggle: (id: string) => void,
 	isCommentsExpanded: boolean,
-	eventId: string
+	eventId: string,
+	/** Signed out: open the sign-in pop-up in place (keeps the reader at the discussion). */
+	onLoginRequired: () => void,
 }) => {
 	const { data: session } = useSession()
 	const toast = useToast()
@@ -128,8 +131,7 @@ const FeedPostCard = ({
 
 	const handlePostClick = async () => {
 		if (!session || !session.user) {
-			const currentPath = window.location.pathname + window.location.search
-			router.push(`/login?_cb=${encodeURIComponent(currentPath)}`)
+			onLoginRequired()
 			return
 		}
 		onClick(post._id)
@@ -454,8 +456,7 @@ const FeedPostCard = ({
 						onClick={(e) => {
 							e.stopPropagation()
 							if (!session || !session.user) {
-								const currentPath = window.location.pathname + window.location.search
-								router.push(`/login?_cb=${encodeURIComponent(currentPath)}`)
+								onLoginRequired()
 								return
 							}
 							onCommentToggle(post._id)
@@ -603,8 +604,9 @@ const DiscussionBoard: React.FC<DiscussionBoardProps> = ({ eventId, canManage = 
 
 	const handleCreatePostClick = () => {
 		if (!session || !session.user) {
-			const currentPath = window.location.pathname + window.location.search
-			router.push(`/login?_cb=${encodeURIComponent(currentPath)}`)
+			// The sign-in pop-up, not /login: a page change came back at the TOP of the event page
+			// and the reader had to find the discussion again (QA, 2026-12-03).
+			setIsLoginModalOpen(true)
 			return
 		}
 		onOpen()
@@ -770,6 +772,7 @@ const DiscussionBoard: React.FC<DiscussionBoardProps> = ({ eventId, canManage = 
 									onCommentToggle={handleCommentToggle}
 									isCommentsExpanded={expandedCommentPostId === post._id}
 									eventId={eventId}
+									onLoginRequired={() => setIsLoginModalOpen(true)}
 								/>
 								{expandedCommentPostId === post._id && (
 									<Box

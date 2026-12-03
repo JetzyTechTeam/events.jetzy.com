@@ -32,6 +32,8 @@ const RichTextEditor = dynamic(() => import("@/components/misc/RichTextEditor"),
 const MediaUploadSection = dynamic(() => import("@/components/media-upload-section"), { ssr: false })
 const EventLocationField = dynamic(() => import("@/components/events/fields/EventLocationField"), { ssr: false })
 const DatePicker = dynamic(() => import("@/components/form/DatePicker"), { ssr: false })
+// The discussion's sign-in pop-up. Lazy: it pulls in Firebase (Google / Apple), which most visitors never need.
+const LoginModal = dynamic(() => import("@/components/misc/LoginModal"), { ssr: false })
 const TimePicker = dynamic(() => import("@/components/form/TimePicker"), { ssr: false })
 const TimezoneSelect = dynamic(() => import("@/components/timezone-select"), { ssr: false })
 const TicketEditorModal = dynamic(() => import("@/components/events/TicketEditorModal"), { ssr: false })
@@ -178,6 +180,9 @@ export default function HostedEvents({ event }: Props) {
 	const [isSendingInvite, setIsSendingInvite] = useState(false)
 	const [isSearching, setIsSearching] = useState(false)
 	const [isChatExpanded, setIsChatExpanded] = useState(false)
+	// Signed-out "Login" on the Chat opens the sign-in pop-up in place. It used to go to /login, which
+	// came back at the TOP of the event page instead of the chat (QA, 2026-12-03).
+	const [isChatLoginOpen, setIsChatLoginOpen] = useState(false)
 	const [isManageListsOpen, setIsManageListsOpen] = useState(false)
 
 	useEffect(() => {
@@ -2219,6 +2224,7 @@ export default function HostedEvents({ event }: Props) {
 							<Box mt={4} px={4}>
 								{/* Discussion/Chat Section */}
 								<Box id="discussion-chat" mb={10}>
+									{isChatLoginOpen && <LoginModal isOpen onClose={() => setIsChatLoginOpen(false)} />}
 									<Flex justify="space-between" align="center" mb={4} pl={2}>
 										<Box
 											cursor="pointer"
@@ -2293,9 +2299,7 @@ export default function HostedEvents({ event }: Props) {
 													Please login to access the discussion.
 												</Text>
 												<Button
-													onClick={() => {
-														router.push(`${ROUTES?.login || '/login'}?_cb=${encodeURIComponent(router.asPath)}`)
-													}}
+													onClick={() => setIsChatLoginOpen(true)}
 													bg="#F79432"
 													color="black"
 													_hover={{ bg: "#e58220" }}
