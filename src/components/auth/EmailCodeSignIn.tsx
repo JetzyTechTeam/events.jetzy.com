@@ -20,6 +20,7 @@ import {
 	PHONE_ERROR,
 	RESEND_COOLDOWN_SECONDS,
 	TERMS_ERROR,
+	countryFromTypedPhone,
 } from "@/lib/email-code-auth"
 
 export type SignInMethod = "email_code" | "google" | "apple"
@@ -401,11 +402,10 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 									const value = e.target.value
 									setPhone(value)
 									if (phoneError) setPhoneError("")
-									// A number typed or autofilled WITH its country code moves the picker to match.
-									if (value.trim().startsWith("+")) {
-										const checked = checkPhone(value, phoneCountry)
-										if (checked.ok && checked.country) setPhoneCountry(checked.country)
-									}
+									// A number typed or autofilled WITH its country code moves the picker to match, as
+									// soon as the code is complete (`+91` → India), not once the whole number is in.
+									const typedCountry = countryFromTypedPhone(value, phoneCountry)
+									if (typedCountry && typedCountry !== phoneCountry) setPhoneCountry(typedCountry)
 								}}
 								onBlur={() => phone && !checkPhone(phone, phoneCountry).ok && setPhoneError(PHONE_ERROR)}
 								className={k.phoneInput}

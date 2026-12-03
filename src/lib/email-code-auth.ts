@@ -7,7 +7,7 @@
  * both import it, so the browser and the server can never disagree about what a valid phone is.
  */
 
-import { getCountries, getCountryCallingCode, parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js"
+import { AsYouType, getCountries, getCountryCallingCode, Metadata, parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js"
 
 /**
  * PHONE (2026-12-03): a country picker + the number, validated by `libphonenumber-js` against that
@@ -57,6 +57,39 @@ export const guessPhoneCountry = (): CountryCode => {
 		}
 	} catch {}
 	return DEFAULT_PHONE_COUNTRY
+}
+
+/** The main country for a calling code (`1` → US, `44` → GB, `7` → RU), else the first that uses it. */
+const mainCountryForCallingCode = (callingCode: string): CountryCode | null => {
+	try {
+		// Present at runtime, missing from the typings: the metadata's own list, main country first.
+		const listed = (new Metadata() as any).getCountryCodesForCallingCode?.(callingCode) as CountryCode[] | undefined
+		if (listed?.[0]) return listed[0]
+	} catch {}
+	return getCountries().find((c) => getCountryCallingCode(c) === callingCode) || null
+}
+
+/**
+ * The country a number typed WITH `+` belongs to, as soon as its calling code is complete — `+91`
+ * → IN, `+92` → PK, without waiting for the rest of the number (QA, 2026-12-03). Where a code is
+ * shared (`+1` US/Canada, `+44` UK/Jersey…) the picked country is kept if it uses that code, until
+ * enough digits arrive to tell; otherwise the code's main country. `null` = nothing to change.
+ */
+export const countryFromTypedPhone = (raw: string, current: CountryCode): CountryCode | null => {
+	const typed = String(raw || "").trim()
+	if (!typed.startsWith("+")) return null
+	try {
+		const typing = new AsYouType()
+		typing.input(typed)
+		const exact = typing.getCountry()
+		if (exact) return exact
+		const callingCode = typing.getCallingCode()
+		if (!callingCode) return null
+		if (getCountryCallingCode(current) === callingCode) return current
+		return mainCountryForCallingCode(callingCode)
+	} catch {
+		return null
+	}
 }
 
 export type PhoneCheck = { ok: true; e164: string; country?: CountryCode } | { ok: false }
