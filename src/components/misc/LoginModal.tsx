@@ -23,8 +23,9 @@ interface LoginModalProps {
 const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose, onLoginSuccess }) => {
 	const router = useRouter()
 
-	const handleSignedIn = () => {
-		Success("Signed in", "You're signed in.")
+	const handleSignedIn = ({ isNewUser }: { isNewUser?: boolean }) => {
+		if (isNewUser) Success("Welcome to Jetzy!", "Your account is created and you're signed in.")
+		else Success("Welcome back!", "You're signed in to your Jetzy account.")
 		onClose()
 		if (onLoginSuccess) {
 			onLoginSuccess()

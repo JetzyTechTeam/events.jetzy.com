@@ -445,7 +445,8 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 					</button>
 
 					<p className={`text-xs ${k.muted} text-center`}>
-						We&apos;ll email you a 6-digit code. New here? This creates your Jetzy account.
+						We&apos;ll email you a 6-digit code. Already have a Jetzy account? You&apos;ll be signed in to it. New to
+						Jetzy? We&apos;ll create your account.
 					</p>
 				</form>
 			) : (
@@ -459,7 +460,8 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 					}}
 				>
 					<p className={`text-sm ${k.body}`}>
-						We sent a 6-digit code to <span className={`font-semibold ${k.strong} break-all`}>{email.trim()}</span>.
+						We sent a 6-digit code to <span className={`font-semibold ${k.strong} break-all`}>{email.trim()}</span>. Enter
+						it to sign in, or to create your account if this email is new to Jetzy.
 					</p>
 					<div>
 						<label htmlFor="auth-code" className={k.label}>
