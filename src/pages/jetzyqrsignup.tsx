@@ -72,6 +72,7 @@ export default function JetzyQRSignup() {
                             <div className="w-full max-w-[559px] mb-8">
                                 <EmailCodeSignIn
                                     theme="light"
+                                    requireTerms={false}
                                     qr={qrPayload}
                                     ssoAttribution={{ signupSource: QR_SIGNUP_SOURCE, ...(sessionId && { signupSessionId: sessionId }) }}
                                     onSignedIn={({ isNewUser }) => {

@@ -17,8 +17,11 @@ const schema = zod.object({
 	email: zod.string().email(),
 	code: zod.string().regex(/^\d{4,10}$/),
 	phone: zod.string().max(40),
-	/** The form's required Terms box. Recorded on the account like ticket checkout does. */
-	acceptedTerms: zod.literal(true),
+	/**
+	 * The form's Terms box. Required, except on `/jetzyqrsignup`, which shows no box (2026-12-03) —
+	 * checked below once we know whether `qr` was sent. Recorded on the account like ticket checkout.
+	 */
+	acceptedTerms: zod.literal(true).optional(),
 	/** Which code `send-login-otp` sent: "jetzy" = the backend's; "portal" = ours (outage fallback). */
 	via: zod.enum(["jetzy", "portal"]).optional(),
 	/**
@@ -79,7 +82,7 @@ const recordTermsConsent = async (email: string, backendUserId?: string) => {
  * had a portal account is not a QR signup, and the report has always meant "new accounts".
  * Best-effort — a reporting row must never stand between a person and their session.
  */
-const recordQrSignup = async (email: string, qr: NonNullable<zod.infer<typeof schema>["qr"]>) => {
+const recordQrSignup = async (email: string, qr: NonNullable<zod.infer<typeof schema>["qr"]>, acceptedTerms: boolean) => {
 	try {
 		if (await EventUsers.exists(emailFilter(email))) return
 		await EventUsers.create({
@@ -88,8 +91,7 @@ const recordQrSignup = async (email: string, qr: NonNullable<zod.infer<typeof sc
 			email,
 			role: "user",
 			isVerified: true,
-			acceptedTerms: true,
-			acceptedTermsAt: new Date(),
+			...(acceptedTerms && { acceptedTerms: true, acceptedTermsAt: new Date() }),
 			...(qr.location?.trim() && { location: qr.location.trim() }),
 			...(qr.latitude !== undefined && { latitude: qr.latitude }),
 			...(qr.longitude !== undefined && { longitude: qr.longitude }),
@@ -130,6 +132,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 				: field === "email" ? "Please enter a valid email address."
 				: "Something is missing. Please check the form and try again."
 			return sendResponse(res, null, message, false, ResCode.BAD_REQUEST)
+		}
+		if (!validation.data.acceptedTerms && !validation.data.qr) {
+			return sendResponse(res, null, TERMS_ERROR, false, ResCode.BAD_REQUEST)
 		}
 		// The form sends E.164 (`+12125550100`) built from its country picker; anything else is refused.
 		const phoneCheck = checkE164(validation.data.phone)
@@ -184,10 +189,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			})
 		}
 
-		await recordTermsConsent(email, backendUserId)
+		const acceptedTerms = validation.data.acceptedTerms === true
+		if (acceptedTerms) await recordTermsConsent(email, backendUserId)
 
 		if (isNewUser) {
-			if (qr) await recordQrSignup(email, qr)
+			if (qr) await recordQrSignup(email, qr, acceptedTerms)
 			// The backend's createUser() sends no welcome email; /signup and the QR page always did.
 			// Awaited: a serverless function can be frozen once the response is out. A failure is
 			// logged, never returned — the person is already verified.

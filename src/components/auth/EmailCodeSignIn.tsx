@@ -46,6 +46,11 @@ type Props = {
 	/** Shown under the Google / Apple buttons while the first screen is up. */
 	footnote?: React.ReactNode
 	theme?: keyof typeof SKINS
+	/**
+	 * Show + require the "I agree to the Terms & Conditions" box (default true). `/jetzyqrsignup` turns it
+	 * off (decided 2026-12-03); the server accepts a missing box only on a QR request.
+	 */
+	requireTerms?: boolean
 	/** Called once a NextAuth session exists. The caller decides where to go. */
 	onSignedIn: (info: { method: SignInMethod; isNewUser?: boolean }) => void
 }
@@ -116,7 +121,7 @@ const SKINS = {
  * Used by `/login`, `/jetzyqrsignup` and the discussion `LoginModal`. Analytics event names match the
  * hotel site exactly (`AUTH_EVENTS`), so one report covers both.
  */
-export default function EmailCodeSignIn({ initialEmail = "", extraFields, beforeSend, qr, ssoAttribution, footnote, theme = "dark", onSignedIn }: Props) {
+export default function EmailCodeSignIn({ initialEmail = "", extraFields, beforeSend, qr, ssoAttribution, footnote, theme = "dark", requireTerms = true, onSignedIn }: Props) {
 	const k = SKINS[theme]
 	const [step, setStep] = React.useState<"details" | "code">("details")
 	const [email, setEmail] = React.useState(initialEmail)
@@ -172,7 +177,7 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 			return
 		}
 		if (!isResend && beforeSend && !beforeSend()) return
-		if (!acceptedTerms) {
+		if (requireTerms && !acceptedTerms) {
 			setTermsError(true)
 			return
 		}
@@ -217,7 +222,7 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 			const res = await fetch("/api/auth/verify-login-otp", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ email: email.trim(), code, phone: phoneE164, via, acceptedTerms, ...(qr ? { qr } : {}) }),
+				body: JSON.stringify({ email: email.trim(), code, phone: phoneE164, via, ...(requireTerms ? { acceptedTerms } : {}), ...(qr ? { qr } : {}) }),
 			})
 			const json = await res.json().catch(() => ({} as any))
 			if (!res.ok || !json?.status || !json?.data?.magicToken) {
@@ -412,6 +417,7 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 
 					{extraFields}
 
+					{requireTerms && (
 					<div>
 						<label
 							htmlFor="auth-terms"
@@ -437,6 +443,7 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 						</label>
 						{termsError && <span className="text-red-500 text-sm block mt-1">{TERMS_ERROR}</span>}
 					</div>
+					)}
 
 					{error && <p className="text-red-500 text-sm">{error}</p>}
 
