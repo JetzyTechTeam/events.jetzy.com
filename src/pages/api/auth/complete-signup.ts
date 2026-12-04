@@ -6,6 +6,7 @@ import { EventUsers } from "@/models/eventUsersModal"
 import { grantSignupTrial } from "@/lib/signup-trial"
 import { isSignupTrialCode } from "@/lib/invite-trial"
 import { ensureDbConnected } from "@/configs/database"
+import { isPasswordStrong, PASSWORD_REQUIREMENTS } from "@/lib/password-rules"
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
 	if (req.method !== "POST") {
@@ -20,8 +21,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		if (!token || typeof token !== "string") {
 			return sendResponse(res, null, "Missing token.", false, ResCode.BAD_REQUEST)
 		}
-		if (!password || typeof password !== "string" || password.length < 8) {
-			return sendResponse(res, null, "Password must be at least 8 characters.", false, ResCode.BAD_REQUEST)
+		if (!password || typeof password !== "string" || !isPasswordStrong(password)) {
+			return sendResponse(res, null, PASSWORD_REQUIREMENTS, false, ResCode.BAD_REQUEST)
 		}
 
 		const user = await EventUsers.findOne({ verifyToken: token })

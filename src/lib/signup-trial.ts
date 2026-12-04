@@ -15,8 +15,10 @@ import { resolveTrialCode, trialEndsOn } from "@/lib/invite-trial"
  *
  * GRANTED ONCE PER EMAIL ADDRESS, and only to an address that has been proven:
  *   - `/signup` grants at `complete-signup`, after the verification link is followed;
- *   - `/jetzyqrsignup` grants at account creation, where the password only ever reaches them
- *     by email, so an address they don't control gets them nothing.
+ *   - `/jetzyqrsignup` grants at account creation (`api/create.ts`).
+ *
+ * NO LONGER REACHED FROM THE UI (2026-12-02): signup and login became one email-code form with no
+ * invite-code field. Both call sites stay only for verification links already in inboxes.
  *
  * Signup is open to anyone, so the one-per-address rule is the only thing between this and an
  * unlimited supply of free memberships. It is checked against `membership_purchases` (every sale

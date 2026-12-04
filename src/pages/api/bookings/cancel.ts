@@ -1,6 +1,6 @@
 import { NextApiRequest, NextApiResponse } from "next"
-import { removeBookingFromEventChat } from "@/lib/event-chat-members"
 import { bookingUnitPrice } from "@/lib/ticket-bid"
+import { removeBookingFromEventChat } from "@/lib/event-chat-members"
 import { Bookings } from "@/models/events/bookings"
 import { EventTracker } from "@/models/events/event-tracker"
 import { Events } from "@/models/events"

@@ -17,7 +17,12 @@ const base = () => (process.env.NEXT_PUBLIC_EXTERNAL_API_BASE_URL || "https://te
 const TIMEOUT_MS = 8000
 
 export type LoginCodePurpose = "login" | "album" | "premium" | "ticket"
-export type LoginCodeSource = "web_login" | "web_album" | "web_premium" | "web_ticket"
+/**
+ * `event_portal` is the one sign-in form on `/login`, `/jetzyqrsignup` and the discussion login
+ * modal (CEO, 2026-12-02) — the same value the hotel site's form sends its own name for. The other
+ * doors keep their own source.
+ */
+export type LoginCodeSource = "web_login" | "web_album" | "web_premium" | "web_ticket" | "event_portal"
 
 const post = async (path: string, body: Record<string, unknown>) => {
 	const controller = new AbortController()
@@ -75,7 +80,7 @@ export type BackendVerifyResult =
 export const verifyBackendLoginCode = async (
 	email: string,
 	code: string,
-	opts: { firstName?: string; lastName?: string; refCode?: string; source?: LoginCodeSource } = {},
+	opts: { firstName?: string; lastName?: string; refCode?: string; source?: LoginCodeSource; phone?: string } = {},
 ): Promise<BackendVerifyResult> => {
 	try {
 		const r = await post("verify", {
@@ -86,6 +91,8 @@ export const verifyBackendLoginCode = async (
 			...(opts.lastName ? { lastName: opts.lastName } : {}),
 			...(opts.refCode ? { refCode: opts.refCode } : {}),
 			...(opts.source ? { source: opts.source } : {}),
+			// Saved by the backend only when the account has no phone yet — never overwrites one.
+			...(opts.phone ? { phone: opts.phone } : {}),
 		})
 		const data = r.json?.data
 		if (r.ok && data?.accessToken) {

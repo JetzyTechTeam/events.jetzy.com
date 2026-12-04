@@ -5,9 +5,12 @@
  * that into the client bundle. The pure half is `jetzy-profile.ts`.
  */
 import { EventUsers } from "@/models/eventUsersModal"
+import { dbconn, ensureDbConnected } from "@/configs/database"
 import {
 	dobParts,
 	formatProfileLocation,
+	isPlaceholderName,
+	nameKey,
 	parseDob,
 	realFullName,
 	toBackendDob,
@@ -55,6 +58,41 @@ const backendFetch = async (token: string, path: string, init: RequestInit = {})
 }
 
 /**
+ * NAME CONFIRMATIONS (2026-12-04). A name the person saved through the profile form is theirs even
+ * when it matches the sign-up placeholder ("Sarah" for sarah@gmail.com). Neither the backend nor
+ * the mobile app has a field for "a person typed this", so the save is recorded here, one row per
+ * email: `{ email (lower-cased), name (as typed), confirmedAt }`. Raw collection, no model, no
+ * index script — one lookup by email, and only for a profile whose name looks like a placeholder.
+ */
+const NAME_CONFIRMATIONS = "profile-name-confirmations"
+
+const emailKey = (email?: unknown) => (typeof email === "string" ? email.trim().toLowerCase() : "")
+
+/** The name this person confirmed, or null. Never throws — a failed lookup just means "ask". */
+export const confirmedNameFor = async (...emails: unknown[]): Promise<string | null> => {
+	const keys = Array.from(new Set(emails.map(emailKey).filter(Boolean)))
+	if (!keys.length) return null
+	try {
+		await ensureDbConnected()
+		const row: any = await dbconn.collection(NAME_CONFIRMATIONS).findOne({ email: { $in: keys } }, { sort: { confirmedAt: -1 } })
+		return typeof row?.name === "string" ? row.name : null
+	} catch (err: any) {
+		console.warn("[profile] name confirmation lookup failed:", err?.message || err)
+		return null
+	}
+}
+
+/** Record that the person saved this name. Only needed when it would otherwise read as a placeholder. */
+export const recordNameConfirmation = async (email: unknown, name: string) => {
+	const key = emailKey(email)
+	if (!key || !nameKey(name)) return
+	await ensureDbConnected()
+	await dbconn
+		.collection(NAME_CONFIRMATIONS)
+		.updateOne({ email: key }, { $set: { name: name.trim(), confirmedAt: new Date() } }, { upsert: true })
+}
+
+/**
  * `GET /accounts`, normalised. `location` arrives as `{ country, city }` (PUT /accounts)
  * and/or `{ longitude, latitude }` (sync_location, what mobile writes) — both are kept.
  */
@@ -64,10 +102,13 @@ export const fetchBackendProfile = async (token: string, fallbackEmail?: string 
 	const loc = u.location || {}
 	const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined)
 	const coords = Array.isArray(loc.coordinates) ? loc.coordinates : []
+	const email = u.email || fallbackEmail
+	// A placeholder (the email's local part, "User") reads as no name, so the form asks for it —
+	// unless the person saved that very name through the form.
+	const confirmed = isPlaceholderName(u.firstName, u.lastName, email) ? await confirmedNameFor(u.email, fallbackEmail) : null
 	return {
 		image: u.image || undefined,
-		// A placeholder (the email's local part, "User") reads as no name, so the form asks for it.
-		fullName: realFullName(u.firstName, u.lastName, u.email || fallbackEmail),
+		fullName: realFullName(u.firstName, u.lastName, email, confirmed),
 		dob: u.dob || undefined,
 		gender: u.gender || undefined,
 		location: {
@@ -161,9 +202,10 @@ export const mirrorProfileLocally = async (userId: string, input: ProfileInput, 
 	return res.matchedCount > 0
 }
 
-export const localProfileFromDoc = (doc: any): JetzyProfile => ({
+/** `confirmedName` = `confirmedNameFor(...)` — see NAME CONFIRMATIONS above. */
+export const localProfileFromDoc = (doc: any, confirmedName?: string | null): JetzyProfile => ({
 	image: doc?.image || undefined,
-	fullName: realFullName(doc?.firstName, doc?.lastName, doc?.email),
+	fullName: realFullName(doc?.firstName, doc?.lastName, doc?.email, confirmedName),
 	dob: doc?.dateOfBirth ? new Date(doc.dateOfBirth).toISOString() : undefined,
 	gender: doc?.gender || undefined,
 	location: {

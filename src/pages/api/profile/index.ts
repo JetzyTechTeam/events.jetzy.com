@@ -12,14 +12,15 @@ import {
 	hasLocation,
 	isDefaultAvatar,
 	isPlaceholderName,
-	NAME_PLACEHOLDER_ERROR,
 	parseDob,
 	profileMissingFields,
 	type JetzyProfile,
 } from "@/lib/jetzy-profile"
 import {
+	confirmedNameFor,
 	fetchBackendProfile,
 	localProfileFromDoc,
+	recordNameConfirmation,
 	mirrorProfileLocally,
 	pushProfileToBackend,
 } from "@/lib/jetzy-profile-server"
@@ -76,7 +77,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 				// A save made earlier without a token and not yet pushed: fill the gaps from it so the
 				// form doesn't ask again for what they already typed.
 				if (localDoc?.profileSyncPending) {
-					const local = localProfileFromDoc(localDoc)
+					const local = localProfileFromDoc(localDoc, await confirmedNameFor(localDoc?.email, session.user?.email))
 					const merged: JetzyProfile = {
 						image: isDefaultAvatar(backend.image) ? local.image || backend.image : backend.image,
 						fullName: backend.fullName || local.fullName,
@@ -98,7 +99,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		if (!localDoc) {
 			return sendResponse(res, { complete: true, missing: [], unavailable: true }, "Profile unavailable.", true, ResCode.OK)
 		}
-		return sendResponse(res, reply(localProfileFromDoc(localDoc), "local"), "Profile fetched.", true, ResCode.OK)
+		const confirmed = await confirmedNameFor(localDoc?.email, session.user?.email)
+		return sendResponse(res, reply(localProfileFromDoc(localDoc, confirmed), "local"), "Profile fetched.", true, ResCode.OK)
 	}
 
 	if (req.method === "PUT") {
@@ -111,15 +113,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		if (!dob || dob > new Date()) {
 			return sendResponse(res, null, "Please enter a valid date of birth.", false, ResCode.BAD_REQUEST)
 		}
-		// Same rule as the form: the sign-up placeholder (email's first part, "User") is not a name.
-		if (isPlaceholderName(input.fullName, "", session.user?.email)) {
-			return sendResponse(res, null, NAME_PLACEHOLDER_ERROR, false, ResCode.BAD_REQUEST)
-		}
 		if (isDefaultAvatar(input.image)) {
 			return sendResponse(res, null, "Please add a profile photo.", false, ResCode.BAD_REQUEST)
 		}
 		if (!hasLocation(input.location)) {
 			return sendResponse(res, null, "Please choose your location from the list.", false, ResCode.BAD_REQUEST)
+		}
+
+		// Whatever the person typed IS their name — even one matching the sign-up placeholder
+		// ("Sarah" for sarah@gmail.com). Record that they chose it, or the stored name keeps reading
+		// as the placeholder and the form comes straight back. Before the writes, so the fresh read
+		// below already sees it.
+		const confirmsPlaceholder = isPlaceholderName(input.fullName, "", session.user?.email)
+		if (confirmsPlaceholder) {
+			await recordNameConfirmation(session.user?.email, input.fullName).catch((err) =>
+				console.warn("[profile] name confirmation write failed:", err?.message || err),
+			)
 		}
 
 		if (token) {
@@ -144,8 +153,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		if (!saved) {
 			return sendResponse(res, null, "We couldn't save your profile. Please sign in again and retry.", false, ResCode.INTERNAL_SERVER_ERROR)
 		}
-		const doc = await EventUsers.findById(userId).lean()
-		return sendResponse(res, reply(localProfileFromDoc(doc), "local"), "Profile saved.", true, ResCode.OK)
+		const doc: any = await EventUsers.findById(userId).lean()
+		const confirmed = confirmsPlaceholder ? input.fullName : await confirmedNameFor(doc?.email, session.user?.email)
+		return sendResponse(res, reply(localProfileFromDoc(doc, confirmed), "local"), "Profile saved.", true, ResCode.OK)
 	}
 
 	return sendResponse(res, null, "Method not allowed", false, ResCode.METHOD_NOT_ALLOWED)

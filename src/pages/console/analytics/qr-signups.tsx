@@ -231,6 +231,8 @@ export default function QRSignupsPage() {
 								<Text fontSize="xs" color="#9C9C9C" mt={4} lineHeight="1.6">
 									Form stages only cover sessions after journey tracking shipped, and &quot;Submitted form&quot; fires for the email form only — Google/Apple
 									buttons sit outside the &lt;form&gt;, so social signups land straight on &quot;Account created&quot;. Read the middle drop-offs with that in mind.
+									Since December 2, 2026 the page is an email-code form: &quot;Submitted form&quot; means a code was requested, and &quot;Account created&quot; counts
+									only NEW accounts — an existing member who scans is signed in and not counted.
 								</Text>
 								{topLocations.length > 0 && (
 									<Box mt={4} pt={4} borderTop="1px solid" borderColor="#2a2a2a">

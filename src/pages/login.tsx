@@ -1,6 +1,6 @@
 import Logo from "@Jetzy/assets/logo/logo.png"
 import Spinner from "@Jetzy/components/misc/Spinner"
-import { ROUTES, homeRouteForRole } from "@Jetzy/configs/routes"
+import { homeRouteForRole } from "@Jetzy/configs/routes"
 import { ServerErrors } from "@Jetzy/lib/_toaster"
 import { unauthorizedOnly } from "@Jetzy/lib/authSession"
 import { loginValidatorScheme } from "@Jetzy/lib/validator/authValidtor"
@@ -16,6 +16,7 @@ import { auth } from "@/configs/firebase"
 import { GoogleAuthProvider, OAuthProvider, signInWithPopup } from "firebase/auth"
 import { FcGoogle } from "react-icons/fc"
 import { AiFillApple, AiOutlineEye, AiOutlineEyeInvisible } from "react-icons/ai"
+import EmailCodeSignIn from "@/components/auth/EmailCodeSignIn"
 
 export default function LoginPage() {
 	const navigation = useRouter()
@@ -24,6 +25,11 @@ export default function LoginPage() {
 	const [hasAttemptedMagicLink, setHasAttemptedMagicLink] = React.useState(false)
 	const [accountStatus, setAccountStatus] = React.useState<'blocked' | 'bounced' | null>(null)
 	const [showPassword, setShowPassword] = React.useState(false)
+	// The email + optional phone + code form (CEO, 2026-12-02) is what /login OPENS on — new and existing people
+	// alike. The old password form is one link away ("Sign in with your password", or `?mode=password`).
+	// Seeded from the query (present at SSR on a getServerSideProps page), so nothing flashes.
+	const [codeMode, setCodeMode] = React.useState(navigation.query.mode !== "password")
+	const [codeEmail, setCodeEmail] = React.useState(typeof navigation.query.email === "string" ? navigation.query.email : "")
 
 	const { data: session, status } = useSession()
 
@@ -35,6 +41,13 @@ export default function LoginPage() {
 		password: "",
 		isJetzyMember: false,
 	}
+
+	React.useEffect(() => {
+		if (!navigation.isReady) return
+		if (navigation.query.mode === "code") setCodeMode(true)
+		if (navigation.query.mode === "password") setCodeMode(false)
+		if (typeof navigation.query.email === "string") setCodeEmail(navigation.query.email)
+	}, [navigation.isReady, navigation.query.mode, navigation.query.email])
 
 	// Handle redirect after session is established
 	React.useEffect(() => {
@@ -135,7 +148,7 @@ export default function LoginPage() {
 			if (res.error === 'NO_PASSWORD_SET' || res.error.includes('NO_PASSWORD_SET')) {
 				ServerErrors("Set a password to continue", {
 					message:
-						"This account was created when you bought a ticket, so it doesn't have a password yet. Use “Send me a login code instead” below, or “Forgot your password?” to set one.",
+						"This account was created when you bought a ticket, so it doesn't have a password yet. Use “Sign in with a code” below, or “Forgot your password?” to set one.",
 				})
 				return
 			}
@@ -314,10 +327,28 @@ export default function LoginPage() {
 			<div className="flex min-h-full flex-1 flex-col justify-center px-6 py-12 lg:px-8">
 				<div className="sm:mx-auto sm:w-full sm:max-w-sm">
 					<Image className="mx-auto h-20 w-auto" src={Logo} alt="Jetzy Life" />
-					<h2 className="mt-10 text-center text-2xl font-bold leading-9 tracking-tight">Sign in to your account</h2>
+					<h2 className="mt-10 text-center text-2xl font-bold leading-9 tracking-tight">{codeMode ? "Sign in or create an account" : "Sign in to your account"}</h2>
 				</div>
 
 				<div className="mt-10 sm:mx-auto sm:w-full sm:max-w-sm bg-[#1E1E1E] p-3 rounded-lg">
+					{codeMode ? (
+						<>
+							<EmailCodeSignIn
+								initialEmail={codeEmail}
+								onSignedIn={() => {
+									setLoader(true)
+									setWaitingForSession(true)
+								}}
+							/>
+							<p className="mt-6 text-center text-sm text-gray-400">
+								Have a password?{" "}
+								<button type="button" onClick={() => setCodeMode(false)} className="font-semibold text-app hover:text-blue-500">
+									Sign in with your password
+								</button>
+							</p>
+						</>
+					) : (
+					<>
 					<Formik initialValues={formData} onSubmit={handleSubmit} validationSchema={loginValidatorScheme}>
 						{({ values, handleChange }) => (
 							<Form className="space-y-6" action="#" method="POST">
@@ -386,17 +417,13 @@ export default function LoginPage() {
 									<button
 										type="button"
 										onClick={() => {
-											const emailVal = (document.querySelector('input[name="email"]') as HTMLInputElement)?.value;
-											if (emailVal) {
-												navigation.push(`/auth/login-otp?email=${encodeURIComponent(emailVal)}`);
-											} else {
-												navigation.push('/auth/login-otp');
-											}
+											setCodeEmail(values?.email || "")
+											setCodeMode(true)
 										}}
 										className="inline-flex items-center justify-center gap-2 w-full rounded-md border border-app/60 bg-app/10 px-3 py-2 text-sm font-semibold text-app hover:bg-app/20 transition-colors"
 									>
 										<span aria-hidden="true">✉️</span>
-										Send me a login code instead
+										Sign in with a code
 									</button>
 								</div>
 
@@ -443,11 +470,23 @@ export default function LoginPage() {
 					</div>
 
 					<p className="mt-10 text-center text-sm text-gray-500">
-						Don&apos;t have an account?{" "}
-						<Link href={_cb ? `${ROUTES.create}?_cb=${encodeURIComponent(_cb.toString())}` : ROUTES.create} className="font-semibold leading-6 text-app hover:text-blue-500">
-							Create Account
-						</Link>
+						{/* Back to the email-code form, which is BOTH sign-up and sign-in — "Create Account" alone read
+						    as sign-up only, so someone who just didn't want a password didn't take it (2026-12-04). */}
+						Don&apos;t want to use a password?{" "}
+						<button
+							type="button"
+							onClick={() => {
+								setCodeEmail("")
+								setCodeMode(true)
+								window.scrollTo({ top: 0 })
+							}}
+							className="font-semibold leading-6 text-app hover:text-blue-500"
+						>
+							Sign up / Sign in
+						</button>
 					</p>
+					</>
+					)}
 				</div>
 			</div>
 		</>

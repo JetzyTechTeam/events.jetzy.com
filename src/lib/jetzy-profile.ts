@@ -30,35 +30,49 @@ export type JetzyProfile = {
 }
 
 /**
- * The backend gives every new account a DEFAULT avatar, so `image` is never empty — a bare
- * non-empty check would call every profile "has a photo". Verified on test: a fresh account
- * reads `image: ".../assets/default-avatars/..."` with `settings.profile.hasPicture: false`.
- */
-/**
  * A NAME WE MADE UP is not a name (2026-12-04). The email-code sign-up asks for no name, so the
  * backend's `login-code/verify` saves the email's local part as `firstName` (`sarah.k` for
  * sarah.k@gmail.com), NextAuth's stubs fall back to "User" and the QR row to "Traveler". Counting
  * those as a name meant the profile form never asked for the real one. Only a lone first name is
  * judged — a stored last name means a person typed it.
+ *
+ * WHATEVER THE PERSON SAVES IS THEIR NAME — even one that matches the placeholder ("Sarah" for
+ * sarah@gmail.com). The form never refuses it; the save records a confirmation
+ * (`profile-name-confirmations`, see `jetzy-profile-server.ts`) and `confirmedName` is that record,
+ * so the stored name reads as real from then on and the form doesn't come back.
  */
 const PLACEHOLDER_NAMES = new Set(["user", "traveler"])
 
+/** How a confirmation is matched: trimmed, lower-cased. */
+export const nameKey = (name?: unknown) => (typeof name === "string" ? name.trim().toLowerCase() : "")
+
 export const isPlaceholderName = (firstName?: unknown, lastName?: unknown, email?: unknown): boolean => {
-	const first = typeof firstName === "string" ? firstName.trim().toLowerCase() : ""
+	const first = nameKey(firstName)
 	const last = typeof lastName === "string" ? lastName.trim() : ""
 	if (!first || last) return false
 	const localPart = typeof email === "string" ? email.split("@")[0]?.trim().toLowerCase() : ""
 	return PLACEHOLDER_NAMES.has(first) || (!!localPart && first === localPart)
 }
 
-export const NAME_PLACEHOLDER_ERROR = "Please enter your full name (first and last name)."
-
-/** The person's full name from stored parts, or undefined when there is none or only a placeholder. */
-export const realFullName = (firstName?: unknown, lastName?: unknown, email?: unknown): string | undefined => {
-	if (isPlaceholderName(firstName, lastName, email)) return undefined
+/**
+ * The person's full name from stored parts, or undefined when there is none or only a placeholder
+ * the person never confirmed. `confirmedName` = the name they saved through the form (any case).
+ */
+export const realFullName = (
+	firstName?: unknown,
+	lastName?: unknown,
+	email?: unknown,
+	confirmedName?: string | null,
+): string | undefined => {
+	if (isPlaceholderName(firstName, lastName, email) && !(confirmedName && nameKey(confirmedName) === nameKey(firstName))) return undefined
 	return [firstName, lastName].filter((s): s is string => typeof s === "string" && !!s.trim()).map((s) => s.trim()).join(" ") || undefined
 }
 
+/**
+ * The backend gives every new account a DEFAULT avatar, so `image` is never empty — a bare
+ * non-empty check would call every profile "has a photo". Verified on test: a fresh account
+ * reads `image: ".../assets/default-avatars/..."` with `settings.profile.hasPicture: false`.
+ */
 export const isDefaultAvatar = (url?: string | null): boolean => !url || /\/default-avatars\//i.test(url)
 
 const hasCoordinates = (loc?: ProfileLocation) =>

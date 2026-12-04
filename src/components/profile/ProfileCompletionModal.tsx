@@ -13,10 +13,8 @@ import {
 	dobParts,
 	hasLocation,
 	isDefaultAvatar,
-	isPlaceholderName,
 	placeToProfileLocation,
 	toBackendDob,
-	NAME_PLACEHOLDER_ERROR,
 	type JetzyProfile,
 	type ProfileLocation,
 } from "@/lib/jetzy-profile"
@@ -36,6 +34,47 @@ const daysIn = (year?: number, month?: number) => (month ? new Date(Date.UTC(yea
 
 const fieldClass =
 	"w-full rounded-xl border border-[#343536] bg-[#090C10] px-4 py-3 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-app"
+
+/** Red outline on a field with a problem — `!` so it beats the base border / focus ring. */
+const invalidClass = "!border-red-500 ring-1 !ring-red-500"
+
+/**
+ * Errors are shown UNDER THE FIELD they are about (2026-12-04). One line at the bottom of a
+ * scrolling form was below the fold on a phone, so people pressed Next and nothing seemed to
+ * happen. Each field gets its message + a red outline, the first problem is scrolled into view, and
+ * a message clears the moment that field is fixed. Save / network failures, which belong to no
+ * field, sit in the pinned footer beside the button.
+ */
+type FieldKey = "photo" | "fullName" | "dob" | "gender" | "country" | "city"
+type FieldErrors = Partial<Record<FieldKey, string>>
+
+/** Form order — the first field with a problem is the one brought into view. */
+const FIELD_ORDER: FieldKey[] = ["photo", "fullName", "dob", "gender", "country", "city"]
+const FIELD_TARGET: Record<FieldKey, string> = {
+	photo: "profile-photo",
+	fullName: "profile-full-name",
+	dob: "profile-dob-month",
+	gender: "profile-gender",
+	country: "profile-country",
+	city: "profile-city",
+}
+const errorId = (key: FieldKey) => `${FIELD_TARGET[key]}-error`
+
+function FieldError({ field, message, className = "" }: { field: FieldKey; message?: string; className?: string }) {
+	if (!message) return null
+	return (
+		<p id={errorId(field)} role="alert" className={`mt-2 flex items-start gap-1.5 text-sm font-medium text-red-400 ${className}`}>
+			<svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="mt-0.5 h-4 w-4 shrink-0">
+				<path
+					fillRule="evenodd"
+					d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-4a1 1 0 00-1 1v3a1 1 0 002 0V7a1 1 0 00-1-1zm0 8a1 1 0 100-2 1 1 0 000 2z"
+					clipRule="evenodd"
+				/>
+			</svg>
+			<span>{message}</span>
+		</p>
+	)
+}
 
 /**
  * The city field, searched within the chosen country — the same Country + City pair the mobile app
@@ -59,9 +98,12 @@ function ProfileCityInput({
 	onPick,
 	onSearchableChange,
 	onResolvingChange,
+	invalid,
 }: {
 	value: string
 	countryCode?: string
+	/** Outline the field red and point screen readers at its message. */
+	invalid?: boolean
 	onTextChange: (text: string) => void
 	onPick: (location: ProfileLocation) => void
 	/** False when Google Places can't load — the form then accepts a typed city. */
@@ -235,6 +277,8 @@ function ProfileCityInput({
 				aria-expanded={showList}
 				aria-controls="profile-city-list"
 				aria-autocomplete="list"
+				aria-invalid={invalid || undefined}
+				aria-describedby={invalid ? errorId("city") : undefined}
 				onChange={(e) => {
 					// Typing replaces any pick, including one whose details are still loading.
 					pickIdRef.current += 1
@@ -280,7 +324,7 @@ function ProfileCityInput({
 				}}
 				placeholder={countryCode ? "Search your city" : "Select a country first"}
 				autoComplete="off"
-				className={`mt-2 ${fieldClass} text-base disabled:cursor-not-allowed disabled:opacity-50`}
+				className={`mt-2 ${fieldClass} text-base disabled:cursor-not-allowed disabled:opacity-50 ${invalid ? invalidClass : ""}`}
 			/>
 
 			{!placeAbove && list}
@@ -323,12 +367,36 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 	const [citySearchable, setCitySearchable] = React.useState(true)
 	// A picked city's coordinates are on their way — Complete waits so it can't save without them.
 	const [cityResolving, setCityResolving] = React.useState(false)
-	// "Pick your city" is shown under the City field itself, not only at the bottom of the form.
-	const [cityFieldError, setCityFieldError] = React.useState(false)
 	const countries = React.useMemo(() => listCountries(), [])
-	const [error, setError] = React.useState<string | null>(null)
+	// Per-field messages (shown under each field) + one for failures that belong to no field.
+	const [fieldErrors, setFieldErrors] = React.useState<FieldErrors>({})
+	const [formError, setFormError] = React.useState<string | null>(null)
 	const [saving, setSaving] = React.useState(false)
 	const fileRef = React.useRef<HTMLInputElement>(null)
+	const bodyRef = React.useRef<HTMLDivElement>(null)
+
+	const clearFieldError = React.useCallback((...keys: FieldKey[]) => {
+		setFieldErrors((prev) => {
+			if (!keys.some((k) => prev[k])) return prev
+			const next = { ...prev }
+			keys.forEach((k) => delete next[k])
+			return next
+		})
+	}, [])
+
+	/** Show these messages and bring the first one into view. Returns true when there were any. */
+	const showFieldErrors = (errors: FieldErrors) => {
+		setFieldErrors(errors)
+		const first = FIELD_ORDER.find((k) => errors[k])
+		if (!first) return false
+		// After the render that shows the message (and, from step 2, the switch back to step 1).
+		requestAnimationFrame(() => {
+			const el = document.getElementById(FIELD_TARGET[first])
+			el?.scrollIntoView({ block: "center", behavior: "smooth" })
+			el?.focus({ preventScroll: true })
+		})
+		return true
+	}
 	const seededRef = React.useRef(false)
 
 	// Prefill once from whatever the profile already holds — mobile may have filled half of it.
@@ -357,6 +425,14 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 		if (day && day > daysIn(year, month)) setDay(undefined)
 	}, [day, month, year])
 
+	// A message goes the moment its field is put right — not on the next press of the button.
+	React.useEffect(() => {
+		if (image) clearFieldError("photo")
+	}, [image, clearFieldError])
+	React.useEffect(() => {
+		if (month && day && year && new Date(Date.UTC(year, month - 1, day)) <= new Date()) clearFieldError("dob")
+	}, [month, day, year, clearFieldError])
+
 	const years = React.useMemo(() => {
 		const now = new Date().getFullYear()
 		return Array.from({ length: 100 }, (_, i) => now - i)
@@ -367,10 +443,10 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 		e.target.value = ""
 		if (!file) return
 		if (!file.type.startsWith("image/")) {
-			setError("Please choose an image file.")
+			setFieldErrors((prev) => ({ ...prev, photo: "Please choose an image file." }))
 			return
 		}
-		setError(null)
+		clearFieldError("photo")
 		// Positioned first, uploaded after: the circle crops to the centre, which is rarely where
 		// the face is.
 		setCropFile(file)
@@ -383,7 +459,7 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 			setImage(url)
 			return true
 		} catch {
-			setError("Photo upload failed. Please try again.")
+			setFieldErrors((prev) => ({ ...prev, photo: "Photo upload failed. Please try again." }))
 			return false
 		} finally {
 			setUploading(false)
@@ -407,34 +483,41 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 		await uploadPhoto(file)
 	}
 
+	/** Everything wrong on step 1 at once — so the person fixes it in one pass, not one press per field. */
+	const step1Problems = (): FieldErrors => {
+		const errors: FieldErrors = {}
+		if (!image) errors.photo = uploading ? "Your photo is still uploading — one moment." : "Please add a profile photo."
+		if (!fullName.trim()) errors.fullName = "Please enter your full name."
+		if (!month || !day || !year) errors.dob = "Please enter your date of birth."
+		else if (new Date(Date.UTC(year, month - 1, day)) > new Date()) errors.dob = "Date of birth can't be in the future."
+		return errors
+	}
+
 	const goNext = () => {
-		if (!image) return setError("Please add a profile photo.")
-		if (!fullName.trim()) return setError("Please enter your full name.")
-		// The email's first part / "User" is the placeholder we stored at sign-up — saving it would
-		// leave the profile reading as nameless and this form would come straight back.
-		if (isPlaceholderName(fullName, "", session?.user?.email)) return setError(NAME_PLACEHOLDER_ERROR)
-		if (!month || !day || !year) return setError("Please enter your date of birth.")
-		if (new Date(Date.UTC(year, month - 1, day)) > new Date()) return setError("Date of birth can't be in the future.")
-		setError(null)
+		setFormError(null)
+		if (showFieldErrors(step1Problems())) return
 		setStep(2)
+		bodyRef.current?.scrollTo({ top: 0 })
 	}
 
 	const handleComplete = async () => {
-		if (!gender) return setError("Please select how you identify.")
+		setFormError(null)
+		const errors: FieldErrors = {}
+		if (!gender) errors.gender = "Please select how you identify."
 		// Mobile may have synced bare coordinates with no names — that still counts, untouched.
 		const coordinatesOnly = !location.city && !location.country && hasLocation(location)
 		if (!coordinatesOnly) {
-			if (!location.country && !countryCode) return setError("Please select your country.")
-			if (!location.city) {
-				setCityFieldError(true)
-				setError("Please pick your city from the suggestions.")
-				document.getElementById("profile-city")?.focus()
-				return
-			}
+			if (!location.country && !countryCode) errors.country = "Please select your country."
+			else if (!location.city) errors.city = citySearchable ? "Please pick your city from the suggestions." : "Please enter your city."
 		}
+		if (showFieldErrors(errors)) return
 		if (cityResolving) return
-		if (!month || !day || !year) return setStep(1)
-		setError(null)
+		const earlier = step1Problems()
+		if (Object.keys(earlier).length || !month || !day || !year) {
+			setStep(1)
+			showFieldErrors(earlier)
+			return
+		}
 		setSaving(true)
 		try {
 			const res = await fetch("/api/profile", {
@@ -450,7 +533,7 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 			})
 			const json = await res.json().catch(() => null)
 			if (!res.ok || !json?.status) {
-				setError(json?.message || "We couldn't save your profile. Please try again.")
+				setFormError(json?.message || "We couldn't save your profile. Please try again.")
 				setSaving(false)
 				return
 			}
@@ -458,7 +541,7 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 			setSaving(false)
 			onCompleted(json?.data?.profile)
 		} catch {
-			setError("Network error. Please try again.")
+			setFormError("Network error — check your connection and try again.")
 			setSaving(false)
 		}
 	}
@@ -473,6 +556,12 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 
 	const selectClass =
 		"w-full appearance-none rounded-xl border border-[#343536] bg-[#090C10] px-3 py-3 text-sm text-white focus:outline-none focus:ring-2 focus:ring-app [&>option]:bg-[#1E1E1E]"
+	// Only the parts of the date still empty go red — once a month is picked, that box is fine.
+	const dobClass = (part?: number) => `${selectClass} ${fieldErrors.dob && (!part || fieldErrors.dob.includes("future")) ? invalidClass : ""}`
+	const dobAria = {
+		"aria-invalid": !!fieldErrors.dob || undefined,
+		"aria-describedby": fieldErrors.dob ? errorId("dob") : undefined,
+	}
 
 	return (
 		<Modal
@@ -515,7 +604,7 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 					</div>
 				</div>
 
-				<div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+				<div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
 
 					{cropFile && (
 						<ProfilePhotoCropper
@@ -537,10 +626,14 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 							<p className="mt-5 text-sm font-semibold text-white">Profile photo</p>
 							<div className="mt-3 flex justify-center">
 								<button
+									id="profile-photo"
 									type="button"
 									onClick={() => fileRef.current?.click()}
 									disabled={uploading}
-									className="relative h-32 w-32 overflow-hidden rounded-full border-2 border-dashed border-[#434343] bg-[#090C10]"
+									aria-describedby={fieldErrors.photo ? errorId("photo") : undefined}
+									className={`relative h-32 w-32 overflow-hidden rounded-full border-2 border-dashed bg-[#090C10] ${
+										fieldErrors.photo ? "border-red-500" : "border-[#434343]"
+									}`}
 								>
 									{image ? (
 										// eslint-disable-next-line @next/next/no-img-element
@@ -556,6 +649,7 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 								</button>
 								<input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handlePhoto} />
 							</div>
+							<FieldError field="photo" message={fieldErrors.photo} className="justify-center text-center" />
 							{image && !uploading && (
 								<div className="mt-2 flex items-center justify-center gap-4">
 									{photoSource && (
@@ -577,15 +671,21 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 								type="text"
 								value={fullName}
 								maxLength={100}
-								onChange={(e) => setFullName(e.target.value)}
+								onChange={(e) => {
+									setFullName(e.target.value)
+									if (e.target.value.trim()) clearFieldError("fullName")
+								}}
 								placeholder="Enter your full name"
 								autoComplete="name"
-								className={`mt-2 ${fieldClass}`}
+								aria-invalid={!!fieldErrors.fullName || undefined}
+								aria-describedby={fieldErrors.fullName ? errorId("fullName") : undefined}
+								className={`mt-2 ${fieldClass} ${fieldErrors.fullName ? invalidClass : ""}`}
 							/>
+							<FieldError field="fullName" message={fieldErrors.fullName} />
 
 							<p className="mt-5 text-sm font-semibold text-white">Date of birth</p>
 							<div className="mt-2 grid grid-cols-3 gap-2">
-								<select aria-label="Month" value={month ?? ""} onChange={(e) => setMonth(e.target.value ? +e.target.value : undefined)} className={selectClass}>
+								<select id="profile-dob-month" aria-label="Month" {...dobAria} value={month ?? ""} onChange={(e) => setMonth(e.target.value ? +e.target.value : undefined)} className={dobClass(month)}>
 									<option value="">Month</option>
 									{MONTHS.map((m, i) => (
 										<option key={m} value={i + 1}>
@@ -593,7 +693,7 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 										</option>
 									))}
 								</select>
-								<select aria-label="Day" value={day ?? ""} onChange={(e) => setDay(e.target.value ? +e.target.value : undefined)} className={selectClass}>
+								<select aria-label="Day" {...dobAria} value={day ?? ""} onChange={(e) => setDay(e.target.value ? +e.target.value : undefined)} className={dobClass(day)}>
 									<option value="">Day</option>
 									{Array.from({ length: daysIn(year, month) }, (_, i) => i + 1).map((d) => (
 										<option key={d} value={d}>
@@ -601,7 +701,7 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 										</option>
 									))}
 								</select>
-								<select aria-label="Year" value={year ?? ""} onChange={(e) => setYear(e.target.value ? +e.target.value : undefined)} className={selectClass}>
+								<select aria-label="Year" {...dobAria} value={year ?? ""} onChange={(e) => setYear(e.target.value ? +e.target.value : undefined)} className={dobClass(year)}>
 									<option value="">Year</option>
 									{years.map((y) => (
 										<option key={y} value={y}>
@@ -610,6 +710,7 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 									))}
 								</select>
 							</div>
+							<FieldError field="dob" message={fieldErrors.dob} />
 						</>
 					)}
 
@@ -617,7 +718,15 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 						<>
 							<h3 className="text-2xl font-bold text-white">How do you identify?</h3>
 							<p className="mt-1 text-sm text-gray-400">Select your gender identity to help us personalize your experience.</p>
-							<div className="mt-4 space-y-3" role="radiogroup">
+							<div
+								id="profile-gender"
+								tabIndex={-1}
+								className="mt-4 space-y-3 rounded-xl focus:outline-none"
+								role="radiogroup"
+								aria-label="Gender"
+								aria-invalid={!!fieldErrors.gender || undefined}
+								aria-describedby={fieldErrors.gender ? errorId("gender") : undefined}
+							>
 								{GENDER_OPTIONS.map((option) => (
 									<button
 										key={option}
@@ -626,10 +735,12 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 										aria-checked={gender === option}
 										onClick={() => {
 											setGender(option)
-											setError(null)
+											clearFieldError("gender")
 										}}
 										className={`flex w-full items-center justify-between rounded-xl px-4 py-3 text-left text-base font-medium ${
-											gender === option ? "border border-app bg-app/10 ring-1 ring-app" : "border border-[#343536] bg-[#090C10] hover:bg-white/5"
+											gender === option
+												? "border border-app bg-app/10 ring-1 ring-app"
+												: `border bg-[#090C10] hover:bg-white/5 ${fieldErrors.gender ? "border-red-500" : "border-[#343536]"}`
 										}`}
 									>
 										{option}
@@ -637,6 +748,7 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 									</button>
 								))}
 							</div>
+							<FieldError field="gender" message={fieldErrors.gender} />
 
 							<label htmlFor="profile-country" className="mt-5 block text-sm font-semibold text-white">
 								Country
@@ -650,9 +762,12 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 									// A city belongs to its country — a new country clears it.
 									setCityText("")
 									setLocation({ country: countries.find((c) => c.code === code)?.name })
-									setError(null)
+									// The city was just cleared too — its old message no longer applies.
+									clearFieldError("country", "city")
 								}}
-								className={`mt-2 ${selectClass} ${countryCode ? "" : "text-gray-500"}`}
+								aria-invalid={!!fieldErrors.country || undefined}
+								aria-describedby={fieldErrors.country ? errorId("country") : undefined}
+								className={`mt-2 ${selectClass} ${countryCode ? "" : "text-gray-500"} ${fieldErrors.country ? invalidClass : ""}`}
 							>
 								<option value="" disabled>
 									Select your country
@@ -663,6 +778,7 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 									</option>
 								))}
 							</select>
+							<FieldError field="country" message={fieldErrors.country} />
 
 							<label htmlFor="profile-city" className="mt-4 block text-sm font-semibold text-white">
 								City
@@ -672,9 +788,12 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 								countryCode={countryCode || undefined}
 								onSearchableChange={setCitySearchable}
 								onResolvingChange={setCityResolving}
+								invalid={!!fieldErrors.city}
 								onTextChange={(text) => {
 									setCityText(text)
-									setCityFieldError(false)
+									// Typing isn't picking — the message stays until a suggestion is chosen, unless
+									// search is down and the typed city is what gets saved.
+									if (!citySearchable && text.trim()) clearFieldError("city")
 									// Normally only a picked suggestion counts as a place. With Places unavailable
 									// there is nothing to pick, so the typed city is taken as written — it saves
 									// without coordinates, which `sync_location` simply skips.
@@ -684,11 +803,10 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 									const countryName = countries.find((c) => c.code === countryCode)?.name
 									setLocation({ ...loc, country: loc.country || countryName })
 									setCityText(loc.city || "")
-									setCityFieldError(false)
-									setError(null)
+									clearFieldError("city")
 								}}
 							/>
-							{cityFieldError && error && <p className="mt-2 text-sm text-red-400">{error}</p>}
+							<FieldError field="city" message={fieldErrors.city} />
 							<p className="mt-2 flex items-start gap-2 text-sm text-gray-400">
 								<span aria-hidden="true">📍</span>
 								{!citySearchable
@@ -700,13 +818,20 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 						</>
 					)}
 
-					{error && !cityFieldError && <p className="mt-4 text-sm text-red-400">{error}</p>}
 					</div>
 				</div>
 
 				{/* Pinned footer. Hidden while a photo is being positioned — the cropper has its own buttons. */}
 				{!cropFile && (
 					<div className="shrink-0 border-t border-[#343536] px-6 pt-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))]">
+						{/* Failures that belong to no field (the save, the network) — beside the button that
+						    caused them, which is always on screen. */}
+						{formError && (
+							<div role="alert" className="mb-3 flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+								<span aria-hidden="true">⚠</span>
+								<span>{formError}</span>
+							</div>
+						)}
 						{step === 1 ? (
 							<button
 								type="button"
@@ -721,8 +846,8 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 								<button
 									type="button"
 									onClick={() => {
-										setError(null)
-										setCityFieldError(false)
+										setFieldErrors({})
+										setFormError(null)
 										setStep(1)
 									}}
 									disabled={saving}

@@ -39,9 +39,11 @@ export async function getEventParticipants(email: string, orderItems: any[]) {
     userId = newUserResult.insertedId;
   }
 
-  await db.collection("usersettings").findOneAndUpdate(
+  // Defaults for a NEW settings row only — `$set` overwrote existing users' settings (selfie
+  // verification, blocked users, Select/profile flags) with new-account defaults. See user-utils.ts.
+  await db.collection("usersettings").updateOne(
     { user: userId },
-    { $set: settings },
+    { $setOnInsert: settings },
     { upsert: true }
   );
 

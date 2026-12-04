@@ -3,6 +3,7 @@ import { EventUsers } from "@/models/eventUsersModal"
 import { Users } from "@Jetzy/models/userModal"
 import { ensureDbConnected } from "@/configs/database"
 import bcrypt from "bcrypt"
+import { isPasswordStrong, PASSWORD_REQUIREMENTS } from "@/lib/password-rules"
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     await ensureDbConnected()
@@ -14,6 +15,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const { token, email, password } = req.body
         if (!token || !email || !password) {
             return res.status(400).json({ error: "All fields are required" })
+        }
+        // The page checks this too; the route is the rule, so a direct call can't save a weak one.
+        if (typeof password !== "string" || !isPasswordStrong(password)) {
+            return res.status(400).json({ error: PASSWORD_REQUIREMENTS })
         }
 
         const decodedEmail = decodeURIComponent(email).toLowerCase().trim()
