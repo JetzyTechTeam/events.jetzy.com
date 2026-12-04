@@ -9,6 +9,7 @@ import {
 	dobParts,
 	formatProfileLocation,
 	parseDob,
+	realFullName,
 	toBackendDob,
 	type JetzyProfile,
 	type ProfileLocation,
@@ -57,7 +58,7 @@ const backendFetch = async (token: string, path: string, init: RequestInit = {})
  * `GET /accounts`, normalised. `location` arrives as `{ country, city }` (PUT /accounts)
  * and/or `{ longitude, latitude }` (sync_location, what mobile writes) — both are kept.
  */
-export const fetchBackendProfile = async (token: string): Promise<JetzyProfile> => {
+export const fetchBackendProfile = async (token: string, fallbackEmail?: string | null): Promise<JetzyProfile> => {
 	const json = await backendFetch(token, "/accounts", { method: "GET" })
 	const u = json?.data?.user || {}
 	const loc = u.location || {}
@@ -65,7 +66,8 @@ export const fetchBackendProfile = async (token: string): Promise<JetzyProfile> 
 	const coords = Array.isArray(loc.coordinates) ? loc.coordinates : []
 	return {
 		image: u.image || undefined,
-		fullName: [u.firstName, u.lastName].filter((s: unknown) => typeof s === "string" && s.trim()).join(" ") || undefined,
+		// A placeholder (the email's local part, "User") reads as no name, so the form asks for it.
+		fullName: realFullName(u.firstName, u.lastName, u.email || fallbackEmail),
 		dob: u.dob || undefined,
 		gender: u.gender || undefined,
 		location: {
@@ -161,7 +163,7 @@ export const mirrorProfileLocally = async (userId: string, input: ProfileInput, 
 
 export const localProfileFromDoc = (doc: any): JetzyProfile => ({
 	image: doc?.image || undefined,
-	fullName: [doc?.firstName, doc?.lastName].filter((s: unknown) => typeof s === "string" && s.trim()).join(" ") || undefined,
+	fullName: realFullName(doc?.firstName, doc?.lastName, doc?.email),
 	dob: doc?.dateOfBirth ? new Date(doc.dateOfBirth).toISOString() : undefined,
 	gender: doc?.gender || undefined,
 	location: {

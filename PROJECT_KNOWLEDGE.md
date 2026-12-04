@@ -3157,6 +3157,8 @@ stale one opening the dialog on an unrelated later arrival.
 | Coordinates | `POST /v1/onboarding/sync_location` | `{location:{type:"Point",coordinates:[lng,lat]}}`, same as mobile. Verified on test: the backend MERGES both into `location {country, city, longitude, latitude}`, so order doesn't matter |
 | Photo | `POST /uploader/multiple` via `uploadFile(file,{folder:"photos"})` | then url on the PUT |
 
+**Placeholder names (2026-12-04).** The email-code sign-up asks no name, so the backend stores the email's local part as `firstName` (NextAuth stubs "User", QR rows "Traveler"). `isPlaceholderName` / `realFullName` in `jetzy-profile.ts` treat a lone first name equal to the email's local part (case-insensitive), "User" or "Traveler" as NO name, so the profile form asks for it. The form and `PUT /api/profile` refuse to save that same name (`NAME_PLACEHOLDER_ERROR`) — otherwise the gate would reopen on every page.
+
 **Files.**
 - `src/lib/jetzy-profile.ts` — pure rules: `profileMissingFields`, `isDefaultAvatar`, `hasLocation`, `toBackendDob`, `dobParts`, `placeToProfileLocation`, `isUngatedPath`.
 - `src/lib/jetzy-profile-server.ts` — backend calls + `EventUsers` mirror + `flushPendingProfile`.

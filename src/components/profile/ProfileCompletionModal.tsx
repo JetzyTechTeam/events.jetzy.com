@@ -13,8 +13,10 @@ import {
 	dobParts,
 	hasLocation,
 	isDefaultAvatar,
+	isPlaceholderName,
 	placeToProfileLocation,
 	toBackendDob,
+	NAME_PLACEHOLDER_ERROR,
 	type JetzyProfile,
 	type ProfileLocation,
 } from "@/lib/jetzy-profile"
@@ -408,6 +410,9 @@ export default function ProfileCompletionModal({ isOpen, initialProfile, onCompl
 	const goNext = () => {
 		if (!image) return setError("Please add a profile photo.")
 		if (!fullName.trim()) return setError("Please enter your full name.")
+		// The email's first part / "User" is the placeholder we stored at sign-up — saving it would
+		// leave the profile reading as nameless and this form would come straight back.
+		if (isPlaceholderName(fullName, "", session?.user?.email)) return setError(NAME_PLACEHOLDER_ERROR)
 		if (!month || !day || !year) return setError("Please enter your date of birth.")
 		if (new Date(Date.UTC(year, month - 1, day)) > new Date()) return setError("Date of birth can't be in the future.")
 		setError(null)
