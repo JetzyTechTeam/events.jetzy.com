@@ -470,7 +470,9 @@ export default function LoginPage() {
 					</div>
 
 					<p className="mt-10 text-center text-sm text-gray-500">
-						Don&apos;t have an account?{" "}
+						{/* Back to the email-code form, which is BOTH sign-up and sign-in — "Create Account" alone read
+						    as sign-up only, so someone who just didn't want a password didn't take it (2026-12-04). */}
+						Don&apos;t want to use a password?{" "}
 						<button
 							type="button"
 							onClick={() => {
@@ -480,7 +482,7 @@ export default function LoginPage() {
 							}}
 							className="font-semibold leading-6 text-app hover:text-blue-500"
 						>
-							Create Account
+							Sign up / Sign in
 						</button>
 					</p>
 					</>
