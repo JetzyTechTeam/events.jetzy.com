@@ -11,6 +11,8 @@ import {
 	GENDER_OPTIONS,
 	hasLocation,
 	isDefaultAvatar,
+	isPlaceholderName,
+	NAME_PLACEHOLDER_ERROR,
 	parseDob,
 	profileMissingFields,
 	type JetzyProfile,
@@ -70,7 +72,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
 		if (token) {
 			try {
-				const backend = await fetchBackendProfile(token)
+				const backend = await fetchBackendProfile(token, session.user?.email)
 				// A save made earlier without a token and not yet pushed: fill the gaps from it so the
 				// form doesn't ask again for what they already typed.
 				if (localDoc?.profileSyncPending) {
@@ -109,6 +111,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		if (!dob || dob > new Date()) {
 			return sendResponse(res, null, "Please enter a valid date of birth.", false, ResCode.BAD_REQUEST)
 		}
+		// Same rule as the form: the sign-up placeholder (email's first part, "User") is not a name.
+		if (isPlaceholderName(input.fullName, "", session.user?.email)) {
+			return sendResponse(res, null, NAME_PLACEHOLDER_ERROR, false, ResCode.BAD_REQUEST)
+		}
 		if (isDefaultAvatar(input.image)) {
 			return sendResponse(res, null, "Please add a profile photo.", false, ResCode.BAD_REQUEST)
 		}
@@ -127,7 +133,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			// backend already accepted.
 			await mirrorProfileLocally(userId, input, false).catch((err) => console.warn("[profile] local mirror failed:", err?.message))
 			try {
-				const fresh = await fetchBackendProfile(token)
+				const fresh = await fetchBackendProfile(token, session.user?.email)
 				return sendResponse(res, reply(fresh, "backend"), "Profile saved.", true, ResCode.OK)
 			} catch {
 				return sendResponse(res, { complete: true, missing: [], source: "backend" }, "Profile saved.", true, ResCode.OK)

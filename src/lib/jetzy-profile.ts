@@ -34,6 +34,31 @@ export type JetzyProfile = {
  * non-empty check would call every profile "has a photo". Verified on test: a fresh account
  * reads `image: ".../assets/default-avatars/..."` with `settings.profile.hasPicture: false`.
  */
+/**
+ * A NAME WE MADE UP is not a name (2026-12-04). The email-code sign-up asks for no name, so the
+ * backend's `login-code/verify` saves the email's local part as `firstName` (`sarah.k` for
+ * sarah.k@gmail.com), NextAuth's stubs fall back to "User" and the QR row to "Traveler". Counting
+ * those as a name meant the profile form never asked for the real one. Only a lone first name is
+ * judged — a stored last name means a person typed it.
+ */
+const PLACEHOLDER_NAMES = new Set(["user", "traveler"])
+
+export const isPlaceholderName = (firstName?: unknown, lastName?: unknown, email?: unknown): boolean => {
+	const first = typeof firstName === "string" ? firstName.trim().toLowerCase() : ""
+	const last = typeof lastName === "string" ? lastName.trim() : ""
+	if (!first || last) return false
+	const localPart = typeof email === "string" ? email.split("@")[0]?.trim().toLowerCase() : ""
+	return PLACEHOLDER_NAMES.has(first) || (!!localPart && first === localPart)
+}
+
+export const NAME_PLACEHOLDER_ERROR = "Please enter your full name (first and last name)."
+
+/** The person's full name from stored parts, or undefined when there is none or only a placeholder. */
+export const realFullName = (firstName?: unknown, lastName?: unknown, email?: unknown): string | undefined => {
+	if (isPlaceholderName(firstName, lastName, email)) return undefined
+	return [firstName, lastName].filter((s): s is string => typeof s === "string" && !!s.trim()).map((s) => s.trim()).join(" ") || undefined
+}
+
 export const isDefaultAvatar = (url?: string | null): boolean => !url || /\/default-avatars\//i.test(url)
 
 const hasCoordinates = (loc?: ProfileLocation) =>
