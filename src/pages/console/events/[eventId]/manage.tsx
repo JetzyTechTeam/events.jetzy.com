@@ -172,6 +172,9 @@ dayjs.extend(timezone)
 const fieldBase = "w-full h-12 bg-[#090C10] border border-[#343536] rounded-md text-white text-base md:text-sm placeholder:text-gray-500 focus:outline-none"
 const tzFieldCls = `${roboto.className} appearance-none ${fieldBase} px-3 pr-10 cursor-pointer`
 const dtFieldCls = `${roboto.className} ${fieldBase} pl-10 pr-3`
+// Date-poll option dialog: same field as Starts/Ends, plus an orange border while focused so the
+// box the host is filling stands out against the dialog.
+const pollFieldCls = `${dtFieldCls} cursor-pointer hover:border-[#5A5D61] focus:border-[#F79432] focus:ring-1 focus:ring-[#F79432]`
 
 // One definition for all eight tabs — they were eight identical prop blocks, so a change to
 // any of them (the mobile sizing below, for one) had to be made eight times to stay consistent.
@@ -2260,15 +2263,15 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 												<ModalBody>
 													<FormControl mb={4}>
 														<FormLabel>Date</FormLabel>
-														<DatePicker key={`poll-date-${isPollModalOpen}`} onChange={(d) => setPollDate(d)} defaultDate={pollDate} placeholder="Select date" />
+														<Box position="relative"><CalendarDaysIcon className="w-5 h-5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none z-10" /><DatePicker key={`poll-date-${isPollModalOpen}`} className={pollFieldCls} onChange={(d) => setPollDate(d)} defaultDate={pollDate} placeholder="Select date" /></Box>
 													</FormControl>
 													<FormControl mb={4}>
 														<FormLabel>Time</FormLabel>
-														<TimePicker key={`poll-time-${isPollModalOpen}`} className="bg-[#090C10] block w-full h-10 rounded-md border border-[#444] py-1.5 px-3 text-white sm:text-sm sm:leading-6" onChange={(t) => setPollTime(t)} defaultValue={pollTime} placeholder="Select time" />
+														<Box position="relative"><ClockIcon className="w-5 h-5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none z-10" /><TimePicker key={`poll-time-${isPollModalOpen}`} className={pollFieldCls} onChange={(t) => setPollTime(t)} defaultValue={pollTime} placeholder="Select time" /></Box>
 													</FormControl>
 													<FormControl mb={4}>
 														<FormLabel>Label (optional)</FormLabel>
-														<Input placeholder="e.g. Weekend option" maxLength={DATE_POLL_OPTION_LABEL_LIMIT} bg="#090C10" border="1px solid #444" color="white" value={tempPollOption.label || ""} onChange={(e) => setTempPollOption({ ...tempPollOption, label: e.target.value })} />
+														<Input placeholder="e.g. Weekend option" maxLength={DATE_POLL_OPTION_LABEL_LIMIT} bg="#090C10" h="48px" border="1px solid #343536" _hover={{ borderColor: "#5A5D61" }} _focus={{ borderColor: "#F79432", boxShadow: "0 0 0 1px #F79432" }} color="white" value={tempPollOption.label || ""} onChange={(e) => setTempPollOption({ ...tempPollOption, label: e.target.value })} />
 													</FormControl>
 												</ModalBody>
 												<ModalFooter>
