@@ -115,7 +115,7 @@ const SKINS = {
 /**
  * The portal's ONE sign-in form (CEO, 2026-12-02) — the same flow as the hotel site.
  *
- * Screen 1: email + optional phone → "Send code". Screen 2: the 6-digit code → "Verify & continue", with
+ * Screen 1: email + optional phone → "Send code to email". Screen 2: the 6-digit code → "Verify & continue", with
  * "Resend code" (30s cooldown) and "Change email". New and existing people use the same form: the
  * backend creates the account when the email is new. Google / Apple sit underneath (no phone there).
  *
@@ -451,12 +451,13 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 					{error && <p className="text-red-500 text-sm">{error}</p>}
 
 					<button type="submit" disabled={!!busy} className={k.primary}>
-						{busy === "send" ? <Spinner /> : "Send code"}
+						{busy === "send" ? <Spinner /> : "Send code to email"}
 					</button>
 
 					<p className={`text-xs ${k.muted} text-center`}>
-						We&apos;ll email you a 6-digit code. Already have a Jetzy account? You&apos;ll be signed in to it. New to
-						Jetzy? We&apos;ll create your account.
+						We&apos;ll email you a 6-digit code.{" "}
+						<span className={`font-semibold ${k.strong}`}>Already have a Jetzy account?</span> You&apos;ll be signed in to it.{" "}
+						<span className={`font-semibold ${k.strong}`}>New to Jetzy?</span> We&apos;ll create your account.
 					</p>
 				</form>
 			) : (
