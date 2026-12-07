@@ -454,10 +454,14 @@ export default function EmailCodeSignIn({ initialEmail = "", extraFields, before
 						{busy === "send" ? <Spinner /> : "Send code to email"}
 					</button>
 
-					<p className={`text-xs ${k.muted} text-center`}>
-						We&apos;ll email you a 6-digit code.{" "}
-						<span className={`font-semibold ${k.strong}`}>Already have a Jetzy account?</span> You&apos;ll be signed in to it.{" "}
-						<span className={`font-semibold ${k.strong}`}>New to Jetzy?</span> We&apos;ll create your account.
+					<p className={`text-xs ${k.muted} text-center space-y-0.5`}>
+						<span className="block">We&apos;ll email you a 6-digit code.</span>
+						<span className="block">
+							<span className={`font-semibold ${k.strong}`}>Already have a Jetzy account?</span> You&apos;ll be signed in.
+						</span>
+						<span className="block">
+							<span className={`font-semibold ${k.strong}`}>New to Jetzy?</span> We&apos;ll create your account.
+						</span>
 					</p>
 				</form>
 			) : (
