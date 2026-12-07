@@ -1598,6 +1598,11 @@ Admin OR owner access on all check-in APIs
 
 ---
 
+## App Links / Universal Links (IMPLEMENTED 2026-12-07)
+- `/.well-known/apple-app-site-association` + `/.well-known/assetlinks.json` are served by `src/pages/api/well-known/*` via `beforeFiles` rewrites in `next.config.mjs`. Content = the mobile team's spec, in **`src/lib/app-links.ts`** (change it only with them — the app must handle every path the AASA claims).
+- **Picked by request HOST**: `events.jetzy.com` → production app (`3HRATPKGBE.Jetzy` / `com.icreon.travelconnect`, + `get_login_creds`); anything else (jetzy-events.vercel.app, previews, localhost) → staging app. A preview must never claim links for the production app.
+- AASA claims `/*` except `/subscribe*`, `/login*`, `/api/*`, `/_next/*`, `/assets/*`, and any url with `#no_universal_links`. So emailed links to `/success`, `/my-bookings`, `/cancel-booking`, `/manage-membership`, `/premium`, `/auth/*`, `/console/*` and albums also open the app when installed.
+
 ## Feature: Return to the mobile app after checkout
 
 The Flutter app sends buyers here to pay. It opens the **system browser**

@@ -51,6 +51,16 @@ const nextConfig = {
 			},
 		],
 	},
+	// App Links / Universal Links (src/lib/app-links.ts). beforeFiles so nothing else can answer
+	// these paths first; the API routes pick the production or staging app by host.
+	async rewrites() {
+		return {
+			beforeFiles: [
+				{ source: "/.well-known/apple-app-site-association", destination: "/api/well-known/apple-app-site-association" },
+				{ source: "/.well-known/assetlinks.json", destination: "/api/well-known/assetlinks" },
+			],
+		}
+	},
 	async headers() {
 		return [
 			{
