@@ -173,7 +173,7 @@ export default function EmailVerifyDialog({
 							disabled={busy || !email.trim()}
 							className="mt-5 w-full rounded-full bg-jetzy px-6 py-3 font-bold text-black transition-colors hover:opacity-90 disabled:opacity-50"
 						>
-							{busy ? <Spinner /> : "Send code"}
+							{busy ? <Spinner /> : "Send code to email"}
 						</button>
 					</>
 				) : (

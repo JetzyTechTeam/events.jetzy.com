@@ -418,7 +418,7 @@ export function RequestUnwatermarkedDialog({
 							isDisabled={!emailLooksValid}
 							onClick={sendCode}
 						>
-							Send Verification Code
+							Send code to email
 						</Button>
 					)}
 					{step === "CODE" && (

@@ -1023,7 +1023,7 @@ export function GuestAccessModal({
 				<ModalFooter>
 					{step === "FORM" ? (
 						<Button type="submit" form="guest-access-form" size="lg" fontWeight="bold" borderRadius="12px" bg="#F79432" color="black" _hover={{ bg: "#e58220" }} isLoading={submitting} width="100%">
-							Send code
+							Send code to email
 						</Button>
 					) : (
 						<Button type="submit" form="album-code-form" size="lg" fontWeight="bold" borderRadius="12px" bg="#F79432" color="black" _hover={{ bg: "#e58220" }} isLoading={submitting} width="100%">
