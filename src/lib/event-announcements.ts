@@ -11,6 +11,25 @@ export const ANNOUNCEMENT_DEFAULT_CTA = "View event"
 /** Pages one announcement may show on. Far above the number of events, still a bound. */
 export const ANNOUNCEMENT_MAX_EVENTS = 5000
 
+/**
+ * Email pacing — at most this many emails per round, ACROSS all announcements, so SendGrid only
+ * ever sees small bursts (decided 2026-12-10). A round runs when an admin presses Send now and then
+ * from the cron (`/api/cron/announcements`), never sooner than `ANNOUNCEMENT_ROUND_GAP_MS` after
+ * the previous round of the same announcement.
+ */
+export const ANNOUNCEMENT_ROUND_SIZE = 200
+export const ANNOUNCEMENT_ROUND_GAP_MS = 60 * 60 * 1000
+/** How far ahead a send may be scheduled. */
+export const ANNOUNCEMENT_SCHEDULE_MAX_DAYS = 90
+
+export type AnnouncementEmailStatus = "scheduled" | "sending" | "sent"
+
+/** Email text is frozen once the first round has gone (a scheduled one can still be edited). */
+export const announcementEmailLocked = (status?: string | null) => status === "sending" || status === "sent"
+
+/** Rounds still to go for `remaining` people, e.g. 650 → 4. */
+export const announcementRoundsLeft = (remaining: number) => Math.ceil(Math.max(0, remaining) / ANNOUNCEMENT_ROUND_SIZE)
+
 /** What the event page receives — public fields only, the link already resolved. */
 export type PublicAnnouncement = {
 	_id: string

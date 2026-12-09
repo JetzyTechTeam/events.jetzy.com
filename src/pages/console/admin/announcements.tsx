@@ -48,6 +48,11 @@ import {
 	ANNOUNCEMENT_MESSAGE_MAX,
 	ANNOUNCEMENT_TITLE_MAX,
 	announcementIsLive,
+	announcementEmailLocked,
+	announcementRoundsLeft,
+	ANNOUNCEMENT_ROUND_SIZE,
+	ANNOUNCEMENT_SCHEDULE_MAX_DAYS,
+	type AnnouncementEmailStatus,
 	normalizeAnnouncementLink,
 } from "@/lib/event-announcements"
 import { getEffectiveEnd } from "@/utils/eventSort"
@@ -92,7 +97,9 @@ type ListRow = {
 	isActive: boolean
 	showUntil?: string
 	eventCount: number
-	emailStatus?: "sending" | "sent"
+	emailStatus?: AnnouncementEmailStatus
+	scheduledAt?: string
+	nextRoundAt?: string
 	recipientCount?: number
 	succeededCount?: number
 	failedCount?: number
@@ -239,13 +246,15 @@ export default function AnnouncementsPage() {
 	const [editingId, setEditingId] = useState<string | null>(null)
 	const [form, setForm] = useState<Form>(EMPTY_FORM)
 	const [saved, setSaved] = useState(snapshot(EMPTY_FORM))
-	const [emailStatus, setEmailStatus] = useState<"sending" | "sent" | undefined>(undefined)
-	const [results, setResults] = useState<{ recipients: Recipient[]; sentAt?: string } | null>(null)
+	const [emailStatus, setEmailStatus] = useState<AnnouncementEmailStatus | undefined>(undefined)
+	const [results, setResults] = useState<{ recipients: Recipient[]; sentAt?: string; nextRoundAt?: string } | null>(null)
+	// Set when the email is scheduled: when, and which admin did it.
+	const [schedule, setSchedule] = useState<{ at: string; by?: string } | null>(null)
 	const [saving, setSaving] = useState(false)
 	const [loadingId, setLoadingId] = useState<string | null>(null)
 	const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }))
 	const dirty = snapshot(form) !== saved
-	const emailLocked = !!emailStatus
+	const emailLocked = announcementEmailLocked(emailStatus)
 
 	useEffect(() => {
 		if (!dirty) return
@@ -372,6 +381,7 @@ export default function AnnouncementsPage() {
 		setSaved(snapshot(EMPTY_FORM))
 		setEmailStatus(undefined)
 		setResults(null)
+		setSchedule(null)
 	}
 	const load = async (id: string) => {
 		if (!confirmDiscard()) return
@@ -397,7 +407,8 @@ export default function AnnouncementsPage() {
 			setForm(next)
 			setSaved(snapshot(next))
 			setEmailStatus(d.emailStatus)
-			setResults(d.emailStatus ? { recipients: d.recipients || [], sentAt: d.sentAt } : null)
+			setResults(announcementEmailLocked(d.emailStatus) ? { recipients: d.recipients || [], sentAt: d.sentAt, nextRoundAt: d.nextRoundAt } : null)
+			setSchedule(d.emailStatus === "scheduled" && d.scheduledAt ? { at: d.scheduledAt, by: d.scheduledByEmail } : null)
 			window.scrollTo({ top: 0, behavior: "smooth" })
 		} catch (err: any) {
 			toast({ status: "error", title: err?.response?.data?.error || "Couldn't open that announcement." })
@@ -456,6 +467,7 @@ export default function AnnouncementsPage() {
 				setSaved(snapshot(EMPTY_FORM))
 				setEmailStatus(undefined)
 				setResults(null)
+				setSchedule(null)
 			}
 			refreshList()
 		} catch (err: any) {
@@ -470,50 +482,100 @@ export default function AnnouncementsPage() {
 	const [confirmOpen, setConfirmOpen] = useState(false)
 	const cancelRef = useRef<HTMLButtonElement>(null)
 	const [sending, setSending] = useState(false)
-	const [sendProgress, setSendProgress] = useState<{ total: number; done: number; failed: number } | null>(null)
 	const emailProblem = !form.emailSubject.trim() ? "Add an email subject." : !stripHtml(form.emailMessage).trim() ? "Write the email message." : ""
 
+	const reloadResults = async (id: string) => {
+		const d = (await axios.get(`/api/admin/announcements/${id}`)).data?.data
+		setEmailStatus(d?.emailStatus)
+		setResults({ recipients: d?.recipients || [], sentAt: d?.sentAt, nextRoundAt: d?.nextRoundAt })
+	}
+
+	// Send now = the first round (up to 200) goes immediately; the rest go 200 an hour on their own.
 	const runSend = async () => {
 		setConfirmOpen(false)
 		let id = editingId
 		if (!id || dirty) id = await save()
 		if (!id) return
 		setSending(true)
-		let busyRetries = 0
 		try {
-			// Batches until nothing is pending. A closed tab can resume: the list is on the server.
-			for (;;) {
-				let r: any
-				try {
-					r = (await axios.post(`/api/admin/announcements/${id}/send`)).data
-				} catch (err: any) {
-					if (err?.response?.status === 409 && err.response.data?.busy && busyRetries < 20) {
-						busyRetries += 1
-						await new Promise((res) => setTimeout(res, 3000))
-						continue
-					}
-					throw err
-				}
-				busyRetries = 0
-				setEmailStatus(r.done ? "sent" : "sending")
-				setSendProgress({ total: r.total, done: r.succeeded + r.failed, failed: r.failed })
-				if (r.done) {
-					toast({ status: r.failed > 0 ? "warning" : "success", title: `Sent to ${r.succeeded} ${r.succeeded === 1 ? "person" : "people"}.${r.failed > 0 ? ` ${r.failed} couldn't be sent.` : ""}` })
-					break
-				}
+			const r = (await axios.post(`/api/admin/announcements/${id}/send`)).data
+			setSchedule(null)
+			if (r.status === "sent") {
+				toast({ status: r.failed > 0 ? "warning" : "success", title: `Sent to ${r.succeeded} ${r.succeeded === 1 ? "person" : "people"}.${r.failed > 0 ? ` ${r.failed} couldn't be sent.` : ""}` })
+			} else {
+				const next = r.nextRoundAt ? DateTime.fromISO(r.nextRoundAt).toLocaleString(DateTime.TIME_SIMPLE) : "within the hour"
+				toast({
+					status: "success",
+					duration: 9000,
+					title: r.sentNow > 0 ? `Sent to ${r.sentNow} now.` : "Queued.",
+					description: `${r.remaining} more will go out automatically, ${ANNOUNCEMENT_ROUND_SIZE} an hour — next at ${next}. You can close this page.`,
+				})
 			}
-			const d = (await axios.get(`/api/admin/announcements/${id}`)).data?.data
-			setResults({ recipients: d?.recipients || [], sentAt: d?.sentAt })
+			await reloadResults(id)
 		} catch (err: any) {
-			toast({ status: "error", title: err?.response?.data?.error || "Sending stopped. Press Send again to resume." })
+			toast({ status: "error", title: err?.response?.data?.error || "Couldn't send. Try again." })
 		} finally {
 			setSending(false)
 			refreshList()
 		}
 	}
 
+	// ---- Schedule ----
+	const [scheduleOpen, setScheduleOpen] = useState(false)
+	const [scheduleInput, setScheduleInput] = useState("")
+	const [scheduling, setScheduling] = useState(false)
+	const scheduleRef = useRef<HTMLButtonElement>(null)
+	const openSchedule = () => {
+		setScheduleInput(schedule ? toLocalInput(schedule.at) : toLocalInput(DateTime.now().plus({ hours: 1 }).startOf("hour").toJSDate()))
+		setScheduleOpen(true)
+	}
+	const scheduleAtIso = fromLocalInput(scheduleInput)
+	const scheduleProblem = !scheduleAtIso
+		? "Pick a date and time."
+		: new Date(scheduleAtIso).getTime() < Date.now() + 60_000
+			? "Pick a time at least a minute from now."
+			: new Date(scheduleAtIso).getTime() > Date.now() + ANNOUNCEMENT_SCHEDULE_MAX_DAYS * 86_400_000
+				? `Schedule at most ${ANNOUNCEMENT_SCHEDULE_MAX_DAYS} days ahead.`
+				: ""
+	const submitSchedule = async () => {
+		if (scheduleProblem) return
+		setScheduling(true)
+		try {
+			let id = editingId
+			if (!id || dirty) id = await save()
+			if (!id) return
+			const r = (await axios.post(`/api/admin/announcements/${id}/schedule`, { scheduledAt: scheduleAtIso })).data
+			setEmailStatus("scheduled")
+			setSchedule({ at: r.scheduledAt, by: r.scheduledByEmail })
+			setScheduleOpen(false)
+			toast({ status: "success", title: `Scheduled for ${DateTime.fromISO(r.scheduledAt).toLocaleString(DateTime.DATETIME_MED)}.` })
+			refreshList()
+		} catch (err: any) {
+			toast({ status: "error", title: err?.response?.data?.error || "Couldn't schedule it." })
+		} finally {
+			setScheduling(false)
+		}
+	}
+	const cancelSchedule = async () => {
+		if (!editingId) return
+		try {
+			const r = (await axios.delete(`/api/admin/announcements/${editingId}/schedule`)).data
+			setEmailStatus(undefined)
+			setSchedule(null)
+			toast({ status: "success", title: r.message || "Schedule cancelled." })
+			refreshList()
+		} catch (err: any) {
+			toast({ status: "error", title: err?.response?.data?.error || "Couldn't cancel the schedule." })
+		}
+	}
+
 	const failedRows = results?.recipients.filter((r) => r.status === "failed") || []
 	const pendingLeft = results?.recipients.filter((r) => r.status === "pending").length || 0
+	const sentCount = results?.recipients.filter((r) => r.status === "sent").length || 0
+	const totalCount = results?.recipients.length || 0
+	const nextRound = emailStatus === "sending" && results?.nextRoundAt ? DateTime.fromISO(results.nextRoundAt) : null
+	// 20 minutes past due = the cron isn't calling (or isn't set up). Shown so nobody waits for nothing.
+	const roundOverdue = !!nextRound && nextRound.toMillis() < Date.now() - 20 * 60_000
 	const exportCsv = () => {
 		const rows = [["Email", "Name", "Status", "Reason"], ...(results?.recipients || []).map((r) => [r.email, r.name || "", r.status, r.reason || ""])]
 		const csv = rows.map((row) => row.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n")
@@ -707,13 +769,27 @@ export default function AnnouncementsPage() {
 							<Box bg="#090C10" border="1px solid #333" borderRadius="lg" p={4}>
 								<Text fontSize="sm" mb={1}><strong>{form.emailSubject}</strong></Text>
 								<Text fontSize="sm" color="gray.300" mb={3}>
-									{emailStatus === "sent"
-										? <>Sent{results?.sentAt ? ` ${DateTime.fromISO(results.sentAt).toLocaleString(DateTime.DATETIME_MED)}` : ""} — {results?.recipients.filter((r) => r.status === "sent").length || 0} delivered to SendGrid{failedRows.length ? `, ${failedRows.length} not sent` : ""}.</>
-										: <>Sending stopped part-way — {pendingLeft} still to send.</>}
+									{emailStatus === "sent" ? (
+										<>Sent{results?.sentAt ? ` ${DateTime.fromISO(results.sentAt).toLocaleString(DateTime.DATETIME_MED)}` : ""} — {sentCount} delivered to SendGrid{failedRows.length ? `, ${failedRows.length} not sent` : ""}.</>
+									) : (
+										<>
+											Sending {ANNOUNCEMENT_ROUND_SIZE} an hour — {sentCount + failedRows.length} of {totalCount} done, {pendingLeft} to go
+											{nextRound ? <> · next round {nextRound.toLocaleString(DateTime.DATETIME_MED)}</> : null}
+											{` (about ${announcementRoundsLeft(pendingLeft)} more ${announcementRoundsLeft(pendingLeft) === 1 ? "round" : "rounds"}).`} This runs on its own; you can close the page.
+										</>
+									)}
 								</Text>
+								{emailStatus === "sending" && (
+									<Progress value={totalCount ? ((sentCount + failedRows.length) / totalCount) * 100 : 0} colorScheme="orange" size="sm" borderRadius="md" mb={3} />
+								)}
+								{roundOverdue && (
+									<Text fontSize="xs" color="orange.300" mb={3}>
+										The next round is overdue — the automatic sender may not be running. Tell the dev team to check the announcements cron.
+									</Text>
+								)}
 								<HStack spacing={2} wrap="wrap">
-									{emailStatus === "sending" && (
-										<Button size="sm" bg="#F79432" color="black" _hover={{ bg: "#E68422" }} isLoading={sending} onClick={runSend}>Resume sending</Button>
+									{emailStatus === "sending" && editingId && (
+										<Button size="sm" variant="outline" borderColor="#444" color="white" _hover={{ bg: "#2A2A2A" }} onClick={() => reloadResults(editingId)}>Refresh</Button>
 									)}
 									<Button size="sm" variant="outline" borderColor="#444" color="white" _hover={{ bg: "#2A2A2A" }} onClick={exportCsv} isDisabled={!results?.recipients.length}>Download list (CSV)</Button>
 								</HStack>
@@ -769,11 +845,22 @@ export default function AnnouncementsPage() {
 							</>
 						)}
 
-						{sending && sendProgress && (
-							<Box mt={4}>
-								<Text fontSize="xs" color="gray.300" mb={1}>Sending… {sendProgress.done} of {sendProgress.total}{sendProgress.failed ? ` (${sendProgress.failed} failed)` : ""}. Keep this tab open.</Text>
-								<Progress value={sendProgress.total ? (sendProgress.done / sendProgress.total) * 100 : 0} colorScheme="orange" size="sm" borderRadius="md" />
-							</Box>
+						{schedule && emailStatus === "scheduled" && (
+							<Flex mt={4} bg="rgba(247,148,50,0.10)" border="1px solid #F79432" borderRadius="lg" px={4} py={3} gap={3} align="center" wrap="wrap">
+								<Text fontSize="sm" flex="1" minW="220px">
+									Scheduled for <strong>{DateTime.fromISO(schedule.at).toLocaleString(DateTime.DATETIME_MED)}</strong>
+									{schedule.by ? <> by {schedule.by}</> : null}. You can still edit the email until then. The guest list is taken when it starts.
+								</Text>
+								<HStack>
+									<Button size="xs" variant="outline" borderColor="#F79432" color="#F79432" _hover={{ bg: "rgba(247,148,50,0.15)" }} onClick={openSchedule}>Change time</Button>
+									<Button size="xs" variant="ghost" color="gray.300" onClick={cancelSchedule}>Cancel schedule</Button>
+								</HStack>
+							</Flex>
+						)}
+						{!emailLocked && recipientCount > ANNOUNCEMENT_ROUND_SIZE && (
+							<Text mt={3} fontSize="xs" color="gray.400">
+								To protect email delivery it goes out {ANNOUNCEMENT_ROUND_SIZE} an hour: {recipientCount} people ≈ {announcementRoundsLeft(recipientCount)} hours.
+							</Text>
 						)}
 					</Box>
 
@@ -796,7 +883,19 @@ export default function AnnouncementsPage() {
 								isDisabled={!!problem || !!emailProblem || recipientCount === 0 || loadingRecipients || attachmentsUploading || imageUploading}
 								onClick={() => setConfirmOpen(true)}
 							>
-								Send email{recipientCount ? ` to ${recipientCount}` : ""}
+								Send now{recipientCount ? ` to ${recipientCount}` : ""}
+							</Button>
+						)}
+						{!emailLocked && !schedule && (
+							<Button
+								variant="outline"
+								borderColor="#F79432"
+								color="#F79432"
+								_hover={{ bg: "rgba(247,148,50,0.12)" }}
+								isDisabled={!!problem || !!emailProblem || recipientCount === 0 || loadingRecipients || attachmentsUploading || imageUploading}
+								onClick={openSchedule}
+							>
+								Schedule…
 							</Button>
 						)}
 					</Flex>
@@ -818,13 +917,19 @@ export default function AnnouncementsPage() {
 												<HStack spacing={2} mb={1} wrap="wrap">
 													<Text fontSize="sm" fontWeight="semibold" noOfLines={1}>{a.title}</Text>
 													<Badge colorScheme={live ? "green" : "gray"}>{live ? "Banner live" : "Banner off"}</Badge>
-													<Badge colorScheme={a.emailStatus === "sent" ? "orange" : a.emailStatus === "sending" ? "yellow" : "gray"} variant="subtle">
-														{a.emailStatus === "sent" ? "Email sent" : a.emailStatus === "sending" ? "Email part-sent" : "Email not sent"}
+													<Badge colorScheme={a.emailStatus === "sent" ? "orange" : a.emailStatus === "sending" ? "yellow" : a.emailStatus === "scheduled" ? "purple" : "gray"} variant="subtle">
+														{a.emailStatus === "sent"
+															? "Email sent"
+															: a.emailStatus === "sending"
+																? "Email sending"
+																: a.emailStatus === "scheduled" && a.scheduledAt
+																	? `Email scheduled ${DateTime.fromISO(a.scheduledAt).toLocaleString(DateTime.DATETIME_SHORT)}`
+																	: "Email not sent"}
 													</Badge>
 												</HStack>
 												<Text fontSize="xs" color="gray.500">
 													{a.eventCount} {a.eventCount === 1 ? "event" : "events"}
-													{a.emailStatus ? ` · ${a.succeededCount ?? 0}/${a.recipientCount ?? 0} emailed` : ""}
+													{a.emailStatus === "sending" || a.emailStatus === "sent" ? ` · ${a.succeededCount ?? 0}/${a.recipientCount ?? 0} emailed` : ""}
 													{a.createdAt ? ` · created ${DateTime.fromISO(a.createdAt).toLocaleString(DateTime.DATE_MED)}` : ""}
 													{a.createdByEmail ? ` by ${a.createdByEmail}` : ""}
 												</Text>
@@ -869,11 +974,38 @@ export default function AnnouncementsPage() {
 								<Text fontSize="sm" color="gray.300">
 									&ldquo;{form.emailSubject}&rdquo;{form.linkedEvent ? <> about <strong>{form.linkedEvent.name}</strong></> : null} goes to everyone who booked any of the {form.eventIds.length} chosen {form.eventIds.length === 1 ? "event" : "events"}, from <strong>Jetzy</strong>. It can only be sent once and can&apos;t be undone.
 								</Text>
+								{recipientCount > ANNOUNCEMENT_ROUND_SIZE && (
+									<Text fontSize="sm" color="gray.300" mt={2}>
+										The first {ANNOUNCEMENT_ROUND_SIZE} go now; the rest go {ANNOUNCEMENT_ROUND_SIZE} an hour on their own (≈{announcementRoundsLeft(recipientCount)} hours in all).
+									</Text>
+								)}
 								{dirty && <Text fontSize="xs" color="orange.300" mt={2}>Your changes are saved first.</Text>}
 							</AlertDialogBody>
 							<AlertDialogFooter gap={2}>
 								<Button ref={cancelRef} variant="ghost" color="white" onClick={() => setConfirmOpen(false)}>Cancel</Button>
 								<Button bg="#F79432" color="black" _hover={{ bg: "#E68422" }} onClick={runSend}>Send now</Button>
+							</AlertDialogFooter>
+						</AlertDialogContent>
+					</AlertDialogOverlay>
+				</AlertDialog>
+
+				<AlertDialog isOpen={scheduleOpen} leastDestructiveRef={scheduleRef} onClose={() => !scheduling && setScheduleOpen(false)} isCentered>
+					<AlertDialogOverlay>
+						<AlertDialogContent bg="#1E1E1E" color="white" mx={4}>
+							<AlertDialogHeader>{schedule ? "Change the send time" : "Schedule the email"}</AlertDialogHeader>
+							<AlertDialogBody>
+								<Text fontSize="sm" color="gray.300" mb={3}>
+									Pick when it starts, in your time zone ({DateTime.local().toFormat("ZZZZ")}). The guest list is taken at that moment, then it goes out {ANNOUNCEMENT_ROUND_SIZE} an hour.
+								</Text>
+								<Input type="datetime-local" value={scheduleInput} onChange={(e) => setScheduleInput(e.target.value)} {...fieldProps} sx={{ ...inputSx, colorScheme: "dark" }} />
+								{scheduleInput && scheduleProblem && <Text fontSize="xs" color="red.300" mt={2}>{scheduleProblem}</Text>}
+								{dirty && <Text fontSize="xs" color="orange.300" mt={2}>Your changes are saved first.</Text>}
+							</AlertDialogBody>
+							<AlertDialogFooter gap={2}>
+								<Button ref={scheduleRef} variant="ghost" color="white" onClick={() => setScheduleOpen(false)} isDisabled={scheduling}>Cancel</Button>
+								<Button bg="#F79432" color="black" _hover={{ bg: "#E68422" }} onClick={submitSchedule} isLoading={scheduling} isDisabled={!!scheduleProblem}>
+									{schedule ? "Save new time" : "Schedule"}
+								</Button>
 							</AlertDialogFooter>
 						</AlertDialogContent>
 					</AlertDialogOverlay>

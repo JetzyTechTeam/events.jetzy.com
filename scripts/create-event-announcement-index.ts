@@ -5,6 +5,7 @@
  *
  * - `admin-event-announcements { eventIds, isActive }` — the event page asks "live announcement for
  *   this event?" on every load. Non-unique.
+ * - `{ emailStatus, scheduledAt, nextRoundAt }` — the cron's "what is due?" query.
  *
  * `collection.createIndex`, never `syncIndexes()` — the mobile app and the admin portal share this
  * database, and syncIndexes drops anything they created.
@@ -27,6 +28,7 @@ async function run() {
 	await ensureDbConnected()
 
 	await EventAnnouncements.collection.createIndex({ eventIds: 1, isActive: 1 })
+	await EventAnnouncements.collection.createIndex({ emailStatus: 1, scheduledAt: 1, nextRoundAt: 1 })
 	console.log("admin-event-announcements:", (await EventAnnouncements.collection.indexes()).map((i) => i.name).join(", "))
 
 	await EventAnnouncements.collection.conn.close()
