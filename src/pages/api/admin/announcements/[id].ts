@@ -5,12 +5,13 @@ import { Events } from "@/models/events"
 import { EventAnnouncements } from "@/models/admin/event-announcements"
 import { EVENT_OPTION_FIELDS, requireAdminSession, toEventOption } from "@/lib/attendee-mail-server"
 import { parseAnnouncementBody } from "@/lib/event-announcements-server"
+import { announcementEmailLocked } from "@/lib/event-announcements"
 
 /**
  * /api/admin/announcements/:id — admin only.
  *   GET    — the full record, plus the chosen events and the linked event in the picker's shape.
- *   PUT    — save the banner (always editable) and the email (only until sending starts — after that
- *            the email fields are kept as sent, whatever the body says).
+ *   PUT    — save the banner (always editable) and the email (until its first round goes — a
+ *            SCHEDULED email is still editable; after that the email fields are kept as sent).
  *   DELETE — soft delete; the banner disappears everywhere. The email history stays in the row.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -53,7 +54,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 	const parsed = await parseAnnouncementBody(req.body)
 	if ("error" in parsed) return res.status(400).json({ error: parsed.error })
 	const f = parsed.fields
-	const emailLocked = !!existing.emailStatus
+	const emailLocked = announcementEmailLocked(existing.emailStatus)
 
 	const $set: Record<string, any> = { title: f.title, eventIds: f.eventIds, isActive: f.isActive, ...audit }
 	const $unset: Record<string, ""> = {}

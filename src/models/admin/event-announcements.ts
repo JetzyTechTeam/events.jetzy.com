@@ -11,13 +11,16 @@ import { dbconn } from "@/configs/database"
  * Banner and email are independent:
  *  - The banner is live while `isActive` and before `showUntil`, on every event in `eventIds`.
  *    Editable at any time (text, events, on/off).
- *  - The email is sent ONCE. `emailStatus` absent = not sent; "sending" = recipients stored, batches
- *    in progress (resumable); "sent" = done. Once sending starts the email fields are locked.
+ *  - The email is sent ONCE. `emailStatus` absent = not sent; "scheduled" = waiting for
+ *    `scheduledAt` (still editable, cancellable); "sending" = recipients stored, rounds of
+ *    `ANNOUNCEMENT_ROUND_SIZE` going out at most once per `ANNOUNCEMENT_ROUND_GAP_MS` (`nextRoundAt`);
+ *    "sent" = done. Once the first round goes the email fields are locked.
  *
  * No defaults on optional fields — absent means "never set", which the code relies on.
  */
 
-export type AnnouncementEmailStatus = "sending" | "sent"
+import type { AnnouncementEmailStatus } from "@/lib/event-announcements"
+export type { AnnouncementEmailStatus }
 
 export interface IAnnouncementRecipient {
 	email: string
@@ -55,7 +58,16 @@ export interface IEventAnnouncement {
 	succeededCount?: number
 	failedCount?: number
 	unsubscribeGroupId?: number
-	/** Held while one batch is being sent, so two tabs never send the same rows. */
+	/** When a scheduled send starts, and who scheduled it. Absent = not scheduled. */
+	scheduledAt?: Date
+	scheduledBy?: Types.ObjectId
+	scheduledByEmail?: string
+	/** Earliest time the next round may go. Absent = now. */
+	nextRoundAt?: Date
+	lastRoundAt?: Date
+	/** Rows attempted in the last round — feeds the platform-wide hourly allowance. */
+	lastRoundCount?: number
+	/** Held while one round is being sent, so two callers never send the same rows. */
 	batchLockUntil?: Date
 	emailStartedAt?: Date
 	sentAt?: Date
@@ -117,6 +129,12 @@ const eventAnnouncementSchema = new Schema<IEventAnnouncement>(
 		succeededCount: { type: Number, required: false },
 		failedCount: { type: Number, required: false },
 		unsubscribeGroupId: { type: Number, required: false },
+		scheduledAt: { type: Date, required: false },
+		scheduledBy: { type: Schema.Types.ObjectId, required: false },
+		scheduledByEmail: { type: String, required: false },
+		nextRoundAt: { type: Date, required: false },
+		lastRoundAt: { type: Date, required: false },
+		lastRoundCount: { type: Number, required: false },
 		batchLockUntil: { type: Date, required: false },
 		emailStartedAt: { type: Date, required: false },
 		sentAt: { type: Date, required: false },
@@ -133,6 +151,8 @@ const eventAnnouncementSchema = new Schema<IEventAnnouncement>(
 // The event page reads "live announcements for this event" on every load. Built by
 // scripts/create-event-announcement-index.ts (autoIndex is off).
 eventAnnouncementSchema.index({ eventIds: 1, isActive: 1 })
+// The cron asks "what is due?" every run.
+eventAnnouncementSchema.index({ emailStatus: 1, scheduledAt: 1, nextRoundAt: 1 })
 
 export const EventAnnouncements: Model<IEventAnnouncement> =
 	dbconn.models["EventAnnouncements"] ||
