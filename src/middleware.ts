@@ -5,6 +5,9 @@ const ALLOWED_ORIGINS = [
 	"http://localhost:5173",
 	"https://jetzy-web-chat.vercel.app",
 	"https://jetzy-web-chat-prod.vercel.app",
+	// JetzyChat production on its own domain (2026-12-10). The vercel.app address above stays
+	// allowed until the old address is retired, so the switch-over breaks nothing.
+	"https://chat.jetzy.com",
 ]
 
 function applyCors(res: NextResponse, allow: string, isDev: boolean) {
