@@ -18,6 +18,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/pages/api/auth/[...nextauth]"
 import { MK_PARAM, rememberMarketingTouch } from "@/lib/marketing-link"
 import type { LandingMarketingLink } from "@/lib/marketing-link-server"
+import type { PublicAnnouncement } from "@/lib/event-announcements"
 
 const HostedEvents = dynamic(() => import("@Jetzy/components/HostedEvents"), { ssr: false }) // Import the HostedEvents component dynamically
 
@@ -26,8 +27,10 @@ type Props = {
 	pendingApproval?: boolean
 	/** Resolved from `?mk=` server-side; absent when no tag, unknown, inactive or deleted. */
 	marketingLink?: LandingMarketingLink | null
+	/** Admin banner for this page (`/console/admin/announcements`). Absent = none live. */
+	announcement?: PublicAnnouncement | null
 }
-export default function EventDetailPage({ event, pendingApproval, marketingLink }: Props) {
+export default function EventDetailPage({ event, pendingApproval, marketingLink, announcement }: Props) {
 	const { trackEventInteraction } = useAnalytics()
 	const router = useRouter()
 
@@ -221,7 +224,7 @@ export default function EventDetailPage({ event, pendingApproval, marketingLink 
 				<meta name="twitter:image" content={metaImage} />
 			</Head>
 			<ErrorBoundary>
-				<HostedEvents event={data} />
+				<HostedEvents event={data} announcement={announcement || null} />
 			</ErrorBoundary>
 		</>
 	)
@@ -396,10 +399,15 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 			marketingLink = await resolveMarketingLinkByTag(String(event._id), context.query[MK_PARAM])
 		}
 
+		// Admin banner (e.g. the holiday party on every past event). Never throws — null on failure.
+		const { liveAnnouncementForEvent } = await import("@/lib/event-announcements-server")
+		const announcement = await liveAnnouncementForEvent(String(event._id))
+
 		return {
 			props: {
 				event: eventData,
 				...(marketingLink ? { marketingLink } : {}),
+				...(announcement ? { announcement } : {}),
 			},
 		}
 	} catch (error) {

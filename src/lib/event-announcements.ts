@@ -1,0 +1,51 @@
+/**
+ * Event-page announcements (admin) — PURE AND CLIENT-SAFE. The banner component, the admin page
+ * and the API routes all use these, so the limits and the "is it live" rule can't drift.
+ * Server-only reads live in `event-announcements-server.ts`.
+ */
+
+export const ANNOUNCEMENT_TITLE_MAX = 120
+export const ANNOUNCEMENT_MESSAGE_MAX = 600
+export const ANNOUNCEMENT_CTA_MAX = 40
+export const ANNOUNCEMENT_DEFAULT_CTA = "View event"
+/** Pages one announcement may show on. Far above the number of events, still a bound. */
+export const ANNOUNCEMENT_MAX_EVENTS = 5000
+
+/** What the event page receives — public fields only, the link already resolved. */
+export type PublicAnnouncement = {
+	_id: string
+	title: string
+	message: string
+	imageUrl: string
+	ctaLabel: string
+	/** Absolute or site-relative url. Empty = no button. */
+	linkUrl: string
+}
+
+/** Live = switched on, not deleted, and `showUntil` (when set) still ahead. */
+export function announcementIsLive(a: { isActive?: boolean; isDeleted?: boolean; showUntil?: Date | string | null }, now: number = Date.now()): boolean {
+	if (!a?.isActive || a.isDeleted) return false
+	if (a.showUntil == null || a.showUntil === "") return true
+	const until = new Date(a.showUntil).getTime()
+	return Number.isNaN(until) ? true : until > now
+}
+
+/** localStorage key for a visitor who closed this banner. Per announcement, so a new one shows. */
+export const announcementDismissKey = (id: string) => `jetzy_announce_dismissed:${id}`
+
+/**
+ * A link the admin typed. Adds `https://` to a bare `www.x.com` (relative = dead link) and refuses
+ * anything that isn't http(s) or a site path. Returns "" when empty, null when refused.
+ */
+export function normalizeAnnouncementLink(raw: unknown): string | null {
+	const s = String(raw ?? "").trim()
+	if (!s) return ""
+	if (s.startsWith("/") && !s.startsWith("//")) return s
+	const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : `https://${s}`
+	try {
+		const u = new URL(withScheme)
+		return u.protocol === "http:" || u.protocol === "https:" ? u.toString() : null
+	} catch {
+		return null
+	}
+}
