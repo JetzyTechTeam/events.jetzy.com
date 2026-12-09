@@ -1,0 +1,83 @@
+import React, { useEffect, useState } from "react"
+import { announcementDismissKey, type PublicAnnouncement } from "@/lib/event-announcements"
+
+/**
+ * An admin announcement at the top of an event page — e.g. "Join our holiday party" on every past
+ * event. Set up on /console/admin/announcements; the event page's getServerSideProps hands over at
+ * most one, already resolved (`liveAnnouncementForEvent`).
+ *
+ * A visitor can close it; that is remembered per announcement in localStorage, so a NEW
+ * announcement still shows. `preview` (the admin page) never reads or writes that memory.
+ */
+export default function EventAnnouncementBanner({ announcement, preview = false }: { announcement: PublicAnnouncement; preview?: boolean }) {
+	// Starts hidden on the real page until localStorage has been read, so a closed banner doesn't
+	// flash on every load.
+	const [dismissed, setDismissed] = useState(!preview)
+
+	useEffect(() => {
+		if (preview) return
+		try {
+			setDismissed(localStorage.getItem(announcementDismissKey(announcement._id)) === "1")
+		} catch {
+			setDismissed(false)
+		}
+	}, [announcement._id, preview])
+
+	if (dismissed) return null
+
+	const close = () => {
+		setDismissed(true)
+		if (preview) return
+		try {
+			localStorage.setItem(announcementDismissKey(announcement._id), "1")
+		} catch {
+			// Private mode — it simply comes back next visit.
+		}
+	}
+
+	const external = /^https?:\/\//i.test(announcement.linkUrl)
+
+	return (
+		<div
+			className="relative overflow-hidden rounded-2xl border border-[#F79432] bg-gradient-to-r from-[#2A1A0C] to-[#1E1E1E] text-white shadow-lg"
+			role="region"
+			aria-label="Announcement"
+			data-track="event-announcement"
+		>
+			<button
+				type="button"
+				onClick={close}
+				aria-label="Close announcement"
+				data-analytics-ignore=""
+				className="absolute right-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/40 text-lg leading-none text-white hover:bg-black/60"
+			>
+				×
+			</button>
+			<div className="flex flex-col sm:flex-row">
+				{announcement.imageUrl ? (
+					<div className="flex shrink-0 items-center justify-center bg-black sm:w-56">
+						{/* eslint-disable-next-line @next/next/no-img-element */}
+						<img src={announcement.imageUrl} alt="" className="max-h-56 w-full object-contain sm:h-full sm:max-h-none" />
+					</div>
+				) : null}
+				<div className="flex flex-1 flex-col justify-center gap-2 p-4 pr-10 sm:p-5 sm:pr-12">
+					<p className="text-lg font-bold leading-snug sm:text-xl">{announcement.title}</p>
+					{announcement.message ? <p className="whitespace-pre-line text-sm text-gray-300">{announcement.message}</p> : null}
+					{announcement.linkUrl ? (
+						<div className="pt-1">
+							<a
+								href={announcement.linkUrl}
+								{...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+								onClick={preview ? (e) => e.preventDefault() : undefined}
+								data-track="event-announcement-cta"
+								className="inline-block rounded-lg bg-[#F79432] px-5 py-2 text-sm font-semibold text-black hover:bg-[#E68422]"
+							>
+								{announcement.ctaLabel}
+							</a>
+						</div>
+					) : null}
+				</div>
+			</div>
+		</div>
+	)
+}
