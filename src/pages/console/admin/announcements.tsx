@@ -78,6 +78,13 @@ type EventOption = {
 	status: string
 	datePoll: boolean
 }
+/** A row of the past-events list — only events an admin created (see the route). */
+type PastEvent = EventOption & {
+	/** The year it took place, in the event's own zone. Null = no date. */
+	year: number | null
+	/** No creator recorded (created before ownership was tracked) — hidden unless asked for. */
+	creatorUnknown?: boolean
+}
 type Recipient = { email: string; name?: string; status: string; reason?: string }
 type ListRow = {
 	_id: string
@@ -258,25 +265,42 @@ export default function AnnouncementsPage() {
 	const refreshList = () => queryClient.invalidateQueries({ queryKey: ["announcements-list"] })
 
 	// ---- Past events ----
-	const { data: pastEvents = [], isLoading: loadingPast } = useQuery<EventOption[]>({
+	const { data: pastEvents = [], isLoading: loadingPast } = useQuery<PastEvent[]>({
 		queryKey: ["announcement-past-events"],
 		queryFn: async () => (await axios.get("/api/admin/announcements/events")).data?.data || [],
 		staleTime: 60_000,
 	})
 	const [pastSearch, setPastSearch] = useState("")
+	// "all" or a year. Filters the list; "Select all" then acts on that year only.
+	const [pastYear, setPastYear] = useState<"all" | number>("all")
+	const [includeUnknown, setIncludeUnknown] = useState(false)
+	const unknownCount = pastEvents.filter((e) => e.creatorUnknown).length
+	const listedPast = useMemo(() => pastEvents.filter((e) => includeUnknown || !e.creatorUnknown), [pastEvents, includeUnknown])
+	const pastYears = useMemo(() => {
+		const counts = new Map<number, number>()
+		for (const e of listedPast) if (e.year != null) counts.set(e.year, (counts.get(e.year) || 0) + 1)
+		return Array.from(counts.entries()).sort((a, b) => b[0] - a[0])
+	}, [listedPast])
+	// A year the toggle just emptied falls back to all years rather than showing nothing.
+	useEffect(() => {
+		if (pastYear !== "all" && !pastYears.some(([y]) => y === pastYear)) setPastYear("all")
+	}, [pastYears, pastYear])
 	const visiblePast = useMemo(() => {
 		const q = pastSearch.trim().toLowerCase()
-		return q ? pastEvents.filter((e) => e.name.toLowerCase().includes(q) || e.location.toLowerCase().includes(q)) : pastEvents
-	}, [pastEvents, pastSearch])
+		return listedPast.filter(
+			(e) => (pastYear === "all" || e.year === pastYear) && (!q || e.name.toLowerCase().includes(q) || e.location.toLowerCase().includes(q)),
+		)
+	}, [listedPast, pastSearch, pastYear])
+	const narrowed = pastSearch.trim().length > 0 || pastYear !== "all"
 	const chosen = useMemo(() => new Set(form.eventIds), [form.eventIds])
 	const toggleEvent = (id: string) => set("eventIds", chosen.has(id) ? form.eventIds.filter((x) => x !== id) : [...form.eventIds, id])
 	const selectAllVisible = () => set("eventIds", Array.from(new Set([...form.eventIds, ...visiblePast.map((e) => e._id)])))
 	const selectNoneVisible = () => {
 		const hide = new Set(visiblePast.map((e) => e._id))
-		set("eventIds", pastSearch.trim() ? form.eventIds.filter((id) => !hide.has(id)) : [])
+		set("eventIds", narrowed ? form.eventIds.filter((id) => !hide.has(id)) : [])
 	}
 	// Events chosen earlier that are no longer "past" (or were deleted) stay chosen; say so.
-	const chosenNotListed = form.eventIds.filter((id) => !pastEvents.some((e) => e._id === id)).length
+	const chosenNotListed = form.eventIds.filter((id) => !listedPast.some((e) => e._id === id)).length
 
 	// ---- Recipients (booked guests across the chosen events) ----
 	const idsKey = [...form.eventIds].sort().join(",")
@@ -605,18 +629,48 @@ export default function AnnouncementsPage() {
 							<Badge colorScheme="orange" variant="subtle">{form.eventIds.length} chosen</Badge>
 						</Flex>
 						<Text fontSize="xs" color="gray.400" mb={3}>
-							Past events only. {chosenNotListed > 0 ? `${chosenNotListed} chosen earlier ${chosenNotListed === 1 ? "isn't" : "aren't"} in this list any more and stay${chosenNotListed === 1 ? "s" : ""} chosen.` : ""}
+							Past events created by Jetzy admins only — hosts&apos; events never show here. {chosenNotListed > 0 ? `${chosenNotListed} chosen earlier ${chosenNotListed === 1 ? "isn't" : "aren't"} in this list any more and stay${chosenNotListed === 1 ? "s" : ""} chosen.` : ""}
 						</Text>
 						<InputGroup mb={2}>
 							<InputLeftElement pointerEvents="none"><SearchIcon color="gray.500" /></InputLeftElement>
 							<Input value={pastSearch} onChange={(e) => setPastSearch(e.target.value)} placeholder="Search past events…" autoComplete="off" {...fieldProps} />
 						</InputGroup>
+						{/* Year the event took place. "Select all" acts on the year shown. */}
+						<Flex gap={2} wrap="wrap" mb={3}>
+							{[["all", listedPast.length] as const, ...pastYears].map(([y, n]) => {
+								const active = pastYear === y
+								return (
+									<Button
+										key={String(y)}
+										size="xs"
+										borderRadius="full"
+										variant={active ? "solid" : "outline"}
+										bg={active ? "#F79432" : "transparent"}
+										color={active ? "black" : "white"}
+										borderColor="#444"
+										_hover={{ bg: active ? "#E68422" : "#2A2A2A" }}
+										onClick={() => setPastYear(y)}
+									>
+										{y === "all" ? "All years" : y} · {n}
+									</Button>
+								)
+							})}
+						</Flex>
+						{unknownCount > 0 && (
+							<Checkbox isChecked={includeUnknown} onChange={(e) => setIncludeUnknown(e.target.checked)} colorScheme="orange" size="sm" mb={3} color="gray.300">
+								Include {unknownCount} older {unknownCount === 1 ? "event" : "events"} with no creator recorded
+							</Checkbox>
+						)}
 						<HStack mb={2} spacing={2}>
 							<Button size="xs" bg="#F79432" color="black" _hover={{ bg: "#E68422" }} onClick={selectAllVisible} isDisabled={visiblePast.length === 0}>
-								{pastSearch.trim() ? `Select these ${visiblePast.length}` : `Select all ${pastEvents.length} past events`}
+								{pastSearch.trim()
+									? `Select these ${visiblePast.length}`
+									: pastYear !== "all"
+										? `Select all ${visiblePast.length} from ${pastYear}`
+										: `Select all ${visiblePast.length} past events`}
 							</Button>
 							<Button size="xs" variant="outline" borderColor="#444" color="white" _hover={{ bg: "#2A2A2A" }} onClick={selectNoneVisible}>
-								{pastSearch.trim() ? "Unselect these" : "Clear"}
+								{pastSearch.trim() ? "Unselect these" : pastYear !== "all" ? `Unselect ${pastYear}` : "Clear"}
 							</Button>
 						</HStack>
 						<Box maxH="320px" overflowY="auto" border="1px solid #333" borderRadius="lg">
@@ -630,7 +684,11 @@ export default function AnnouncementsPage() {
 										<Checkbox isChecked={chosen.has(e._id)} pointerEvents="none" colorScheme="orange" aria-hidden />
 										<Box minW={0} flex="1">
 											<Text fontSize="sm" noOfLines={1}>{e.name}</Text>
-											<Text fontSize="xs" color="gray.500">{eventShortDate(e)}{e.privacy === "private" ? " · Private" : ""}</Text>
+											<Text fontSize="xs" color="gray.500">
+												{eventShortDate(e)}
+												{e.privacy === "private" ? " · Private" : ""}
+												{e.creatorUnknown ? " · No creator recorded" : ""}
+											</Text>
 										</Box>
 									</Flex>
 								))
