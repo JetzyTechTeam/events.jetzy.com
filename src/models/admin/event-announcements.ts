@@ -33,7 +33,7 @@ export interface IAnnouncementRecipient {
 export interface IEventAnnouncement {
 	_id?: Types.ObjectId
 	// ---- Banner ----
-	title: string
+	title?: string
 	message?: string
 	imageUrl?: string
 	ctaLabel?: string
@@ -84,7 +84,8 @@ export interface IEventAnnouncement {
 
 const eventAnnouncementSchema = new Schema<IEventAnnouncement>(
 	{
-		title: { type: String, required: true },
+		// Absent = the linked event's name (resolved when shown). Required only without a linked event.
+		title: { type: String, required: false },
 		message: { type: String, required: false },
 		imageUrl: { type: String, required: false },
 		ctaLabel: { type: String, required: false },

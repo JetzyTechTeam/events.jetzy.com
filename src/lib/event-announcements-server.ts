@@ -6,9 +6,11 @@ import {
 	ANNOUNCEMENT_MAX_EVENTS,
 	ANNOUNCEMENT_MESSAGE_MAX,
 	ANNOUNCEMENT_TITLE_MAX,
+	announcementEventBits,
 	normalizeAnnouncementLink,
 	type PublicAnnouncement,
 } from "@/lib/event-announcements"
+import type { EventMedia } from "@/lib/event-media"
 
 /**
  * Event-page announcements — SERVER ONLY (loads models through dynamic imports).
@@ -39,17 +41,20 @@ export async function liveAnnouncementForEvent(eventId: string): Promise<PublicA
 			.lean()
 		if (!doc) return null
 
-		let linkUrl = ""
-		if (doc.linkedEventId) {
-			linkUrl = (await linkedEventTarget(String(doc.linkedEventId)))?.path || ""
-		} else if (doc.linkUrl) {
-			linkUrl = doc.linkUrl
-		}
+		// The linked event supplies the name, lead image and benefits LIVE — so editing the event
+		// updates every banner promoting it. The admin's own title / image win when set.
+		const target = doc.linkedEventId ? await linkedEventTarget(String(doc.linkedEventId)) : null
+		const linkUrl = doc.linkedEventId ? target?.path || "" : doc.linkUrl || ""
+		const title = doc.title || target?.name || ""
+		if (!title) return null
+		const media = doc.imageUrl ? { url: doc.imageUrl, type: "image" as const } : target?.leadMedia || null
 		return {
 			_id: String(doc._id),
-			title: doc.title || "",
+			title,
 			message: doc.message || "",
-			imageUrl: doc.imageUrl || "",
+			imageUrl: media?.url || "",
+			...(media?.type === "video" ? { imageIsVideo: true } : {}),
+			benefits: target?.benefits || [],
 			ctaLabel: doc.ctaLabel || ANNOUNCEMENT_DEFAULT_CTA,
 			linkUrl,
 		}
@@ -59,18 +64,21 @@ export async function liveAnnouncementForEvent(eventId: string): Promise<PublicA
 	}
 }
 
-/** The promoted event's name + its page (site path and absolute url). Null if gone. */
-export async function linkedEventTarget(eventId: string): Promise<{ name: string; path: string; url: string } | null> {
+/** The promoted event's name, its page (site path and absolute url), lead media and benefits. Null if gone. */
+export async function linkedEventTarget(
+	eventId: string,
+): Promise<{ name: string; path: string; url: string; leadMedia: EventMedia | null; benefits: string[] } | null> {
 	if (!Types.ObjectId.isValid(eventId)) return null
 	const { Events } = await import("@/models/events")
 	const { eventPath, eventUrl } = await import("@/lib/event-slug")
-	const e: any = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }).select("name slug").lean()
+	const e: any = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }).select("name slug images videos mediaOrder benefits").lean()
 	if (!e) return null
 	const slugOrId = e.slug || String(e._id)
 	return {
 		name: stripHtml(e.name || "") || "Jetzy event",
 		path: eventPath(slugOrId),
 		url: eventUrl(process.env.NEXT_PUBLIC_URL || "", slugOrId),
+		...announcementEventBits(e),
 	}
 }
 
@@ -94,8 +102,11 @@ export type AnnouncementFields = {
 export async function parseAnnouncementBody(body: any): Promise<{ fields: AnnouncementFields } | { error: string }> {
 	const { blastAttachmentRefusal } = await import("@/lib/blast-attachments")
 
+	// Empty title = the linked event's name (resolved when the banner is shown), so it is only
+	// required when no event is linked.
 	const title = String(body?.title ?? "").replace(/\s+/g, " ").trim()
-	if (!title) return { error: "Add a banner title." }
+	const hasLinkedEvent = typeof body?.linkedEventId === "string" && !!body.linkedEventId.trim()
+	if (!title && !hasLinkedEvent) return { error: "Add a banner title, or pick the event to promote." }
 	if (title.length > ANNOUNCEMENT_TITLE_MAX) return { error: `Keep the banner title under ${ANNOUNCEMENT_TITLE_MAX} characters.` }
 
 	const message = String(body?.message ?? "").trim()

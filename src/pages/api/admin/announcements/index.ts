@@ -4,6 +4,7 @@ import { ensureDbConnected } from "@/configs/database"
 import { EventAnnouncements } from "@/models/admin/event-announcements"
 import { requireAdminSession } from "@/lib/attendee-mail-server"
 import { parseAnnouncementBody } from "@/lib/event-announcements-server"
+import { stripHtml } from "@/utils/text"
 
 /**
  * /api/admin/announcements — admin only.
@@ -22,7 +23,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			.sort({ createdAt: -1 })
 			.limit(100)
 			.lean()
-		const data = (rows as any[]).map((r) => ({ ...r, _id: String(r._id), eventCount: r.eventIds?.length || 0, eventIds: undefined }))
+		// A banner with no title of its own shows the linked event's name — so does the list.
+		const needNames = (rows as any[]).filter((r) => !r.title && r.linkedEventId).map((r) => r.linkedEventId)
+		const { Events } = await import("@/models/events")
+		const named = needNames.length ? ((await Events.find({ _id: { $in: needNames } }).select("name").lean()) as any[]) : []
+		const nameById = new Map(named.map((e) => [String(e._id), stripHtml(e.name || "")]))
+		const data = (rows as any[]).map((r) => ({
+			...r,
+			_id: String(r._id),
+			title: r.title || (r.linkedEventId && nameById.get(String(r.linkedEventId))) || "Untitled announcement",
+			eventCount: r.eventIds?.length || 0,
+			eventIds: undefined,
+		}))
 		return res.status(200).json({ data: JSON.parse(JSON.stringify(data)) })
 	}
 
@@ -34,6 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 	const { fields } = parsed
 	const doc = await EventAnnouncements.create({
 		...fields,
+		title: fields.title || undefined,
 		linkedEventId: fields.linkedEventId,
 		linkUrl: fields.linkUrl || undefined,
 		message: fields.message || undefined,

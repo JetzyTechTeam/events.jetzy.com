@@ -1,3 +1,6 @@
+import { eventMedia, type EventMedia } from "@/lib/event-media"
+import { benefitChips } from "@/lib/event-field-limits"
+
 /**
  * Event-page announcements (admin) — PURE AND CLIENT-SAFE. The banner component, the admin page
  * and the API routes all use these, so the limits and the "is it live" rule can't drift.
@@ -33,12 +36,30 @@ export const announcementRoundsLeft = (remaining: number) => Math.ceil(Math.max(
 /** What the event page receives — public fields only, the link already resolved. */
 export type PublicAnnouncement = {
 	_id: string
+	/** The admin's title, else the linked event's name. */
 	title: string
 	message: string
+	/** The admin's uploaded image, else the linked event's lead media. Empty = none. */
 	imageUrl: string
+	/** `imageUrl` is a video (an event whose lead media is one) — shown as its first frame. */
+	imageIsVideo?: boolean
+	/** The linked event's benefit chips, as its own page shows them. */
+	benefits?: string[]
 	ctaLabel: string
 	/** Absolute or site-relative url. Empty = no button. */
 	linkUrl: string
+}
+
+/**
+ * What a banner borrows from the event it promotes (2026-12-10): its lead image/video, the same one
+ * its cards show (`eventMedia(event)[0]`, the host's order), and its benefit chips. Read LIVE from the
+ * event — never copied onto the announcement — so a later edit to the event shows on the banner.
+ */
+export function announcementEventBits(event: any): { leadMedia: EventMedia | null; benefits: string[] } {
+	return {
+		leadMedia: eventMedia(event)[0] || null,
+		benefits: benefitChips(typeof event?.benefits === "string" ? event.benefits : ""),
+	}
 }
 
 /** Live = switched on, not deleted, and `showUntil` (when set) still ahead. */
