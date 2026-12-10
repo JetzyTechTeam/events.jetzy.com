@@ -56,11 +56,33 @@ export default function EventAnnouncementBanner({ announcement, preview = false 
 			<div className="flex flex-col sm:flex-row">
 				{announcement.imageUrl ? (
 					<div className="flex shrink-0 items-center justify-center bg-black sm:w-56">
-						{/* eslint-disable-next-line @next/next/no-img-element */}
-						<img src={announcement.imageUrl} alt="" className="max-h-56 w-full object-contain sm:h-full sm:max-h-none" />
+						{announcement.imageIsVideo ? (
+							// The event's lead media is a video: its first frame, like the event cards.
+							// Never autoplays — this sits on someone else's event page.
+							<video
+								src={`${announcement.imageUrl}#t=0.1`}
+								muted
+								playsInline
+								preload="metadata"
+								className="max-h-56 w-full object-contain sm:h-full sm:max-h-none"
+							/>
+						) : (
+							// eslint-disable-next-line @next/next/no-img-element
+							<img src={announcement.imageUrl} alt="" className="max-h-56 w-full object-contain sm:h-full sm:max-h-none" />
+						)}
 					</div>
 				) : null}
 				<div className="flex flex-1 flex-col justify-center gap-2 p-4 pr-10 sm:p-5 sm:pr-12">
+					{announcement.benefits && announcement.benefits.length > 0 ? (
+						// The promoted event's benefit chips, styled as on its own page.
+						<div className="flex flex-wrap gap-1.5">
+							{announcement.benefits.map((benefit, index) => (
+								<span key={index} className="max-w-full rounded-full bg-[#F79432] px-2.5 py-1 text-xs font-bold text-black [overflow-wrap:anywhere]">
+									{benefit}
+								</span>
+							))}
+						</div>
+					) : null}
 					<p className="text-lg font-bold leading-snug sm:text-xl">{announcement.title}</p>
 					{announcement.message ? <p className="whitespace-pre-line text-sm text-gray-300">{announcement.message}</p> : null}
 					{announcement.linkUrl ? (

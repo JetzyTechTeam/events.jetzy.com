@@ -82,6 +82,9 @@ type EventOption = {
 	privacy: string
 	status: string
 	datePoll: boolean
+	/** The banner borrows these from the event it promotes (`announcementEventBits`). */
+	leadMedia?: { url: string; type: "image" | "video" } | null
+	benefits?: string[]
 }
 /** A row of the past-events list — only events an admin created (see the route). */
 type PastEvent = EventOption & {
@@ -352,7 +355,6 @@ export default function AnnouncementsPage() {
 				linkUrl: "",
 				// The banner should stop once the party is over — prefilled, editable.
 				showUntil: f.showUntil || (end ? toLocalInput(new Date(end)) : ""),
-				title: f.title || `Join us at ${e.name}`,
 				ctaLabel: f.ctaLabel || "Get tickets",
 			}
 		})
@@ -369,7 +371,7 @@ export default function AnnouncementsPage() {
 			if (details.length) parts.push(`<p>${details.join("<br>")}</p>`)
 		}
 		if (stripHtml(form.emailMessage).trim() && !window.confirm("Replace the email you've written with text from the banner?")) return
-		setForm((f) => ({ ...f, emailSubject: f.emailSubject || f.title, emailMessage: parts.join("") || f.emailMessage }))
+		setForm((f) => ({ ...f, emailSubject: f.emailSubject || f.title || e?.name || "", emailMessage: parts.join("") || f.emailMessage }))
 	}
 
 	// ---- Load / new ----
@@ -418,8 +420,8 @@ export default function AnnouncementsPage() {
 	}
 
 	// ---- Save ----
-	const problem = !form.title.trim()
-		? "Add a banner title."
+	const problem = !form.title.trim() && !form.linkedEvent
+		? "Add a banner title, or pick the event to promote."
 		: form.eventIds.length === 0
 			? "Pick at least one event."
 			: !form.linkedEvent && form.linkUrl.trim() && normalizeAnnouncementLink(form.linkUrl) === null
@@ -586,11 +588,17 @@ export default function AnnouncementsPage() {
 		URL.revokeObjectURL(a.href)
 	}
 
+	// Title, image and benefits come from the linked event unless the admin set their own — the same
+	// resolution the event page does (`liveAnnouncementForEvent`).
+	const eventMediaLead = form.linkedEvent?.leadMedia || null
+	const shownMedia = form.imageUrl ? { url: form.imageUrl, type: "image" as const } : eventMediaLead
 	const bannerPreview = {
 		_id: "preview",
-		title: form.title || "Your banner title",
+		title: form.title || form.linkedEvent?.name || "Your banner title",
 		message: form.message,
-		imageUrl: form.imageUrl,
+		imageUrl: shownMedia?.url || "",
+		...(shownMedia?.type === "video" ? { imageIsVideo: true } : {}),
+		benefits: form.linkedEvent?.benefits || [],
 		ctaLabel: form.ctaLabel || ANNOUNCEMENT_DEFAULT_CTA,
 		linkUrl: linkTarget,
 	}
@@ -618,7 +626,7 @@ export default function AnnouncementsPage() {
 					{editingId && (
 						<Flex bg="rgba(247,148,50,0.10)" border="1px solid #F79432" borderRadius="lg" px={4} py={3} mb={5} gap={3} align="center" wrap="wrap">
 							<Text fontSize="sm" flex="1" minW="200px">
-								Editing <strong>{form.title || "an announcement"}</strong>
+								Editing <strong>{form.title || form.linkedEvent?.name || "an announcement"}</strong>
 								{dirty ? <> — <Text as="span" color="#F79432">unsaved changes</Text></> : null}
 							</Text>
 						</Flex>
@@ -644,8 +652,21 @@ export default function AnnouncementsPage() {
 							</Box>
 						)}
 
-						<Text fontSize="sm" mt={5} mb={1}>Title</Text>
-						<Input value={form.title} maxLength={ANNOUNCEMENT_TITLE_MAX} onChange={(e) => set("title", e.target.value)} placeholder="Join us at the Jetzy Holiday Party!" {...fieldProps} />
+						{form.linkedEvent ? (
+							<Text fontSize="xs" color="gray.400" mt={3}>
+								The banner uses this event&apos;s name, image and benefits automatically — and keeps up if the event is edited.
+								{form.linkedEvent.benefits && form.linkedEvent.benefits.length > 0 ? ` Benefits shown: ${form.linkedEvent.benefits.join(", ")}.` : " This event has no benefits to show."}
+							</Text>
+						) : null}
+
+						<Text fontSize="sm" mt={5} mb={1}>{form.linkedEvent ? "Title (optional — leave empty to use the event's name)" : "Title"}</Text>
+						<Input
+							value={form.title}
+							maxLength={ANNOUNCEMENT_TITLE_MAX}
+							onChange={(e) => set("title", e.target.value)}
+							placeholder={form.linkedEvent?.name || "Join us at the Jetzy Holiday Party!"}
+							{...fieldProps}
+						/>
 						<Text fontSize="xs" color="gray.500" textAlign="right">{form.title.length}/{ANNOUNCEMENT_TITLE_MAX}</Text>
 
 						<Text fontSize="sm" mb={1}>Message (optional)</Text>
@@ -663,13 +684,26 @@ export default function AnnouncementsPage() {
 							</Box>
 						</Flex>
 
-						<Text fontSize="sm" mt={4} mb={1}>Image (optional)</Text>
+						<Text fontSize="sm" mt={4} mb={1}>Image</Text>
+						<Text fontSize="xs" color="gray.500" mb={2}>
+							{form.imageUrl
+								? "Using the image you uploaded."
+								: eventMediaLead
+									? "Using the event's own image. Upload one only if you want a different picture."
+									: form.linkedEvent
+										? "This event has no image. You can upload one (optional)."
+										: "Optional."}
+						</Text>
 						<HStack>
 							<input ref={imageInput} type="file" accept="image/*" hidden onChange={(e) => onImagePicked(e.target.files?.[0])} />
 							<Button size="sm" variant="outline" borderColor="#444" color="white" _hover={{ bg: "#2A2A2A" }} isLoading={imageUploading} onClick={() => imageInput.current?.click()}>
-								{form.imageUrl ? "Replace image" : "Upload image"}
+								{form.imageUrl ? "Replace image" : eventMediaLead ? "Use a different image" : "Upload image"}
 							</Button>
-							{form.imageUrl && <Button size="sm" variant="ghost" color="gray.400" onClick={() => set("imageUrl", "")}>Remove</Button>}
+							{form.imageUrl && (
+								<Button size="sm" variant="ghost" color="gray.400" onClick={() => set("imageUrl", "")}>
+									{eventMediaLead ? "Use the event's image" : "Remove"}
+								</Button>
+							)}
 						</HStack>
 
 						<Flex mt={5} align="center" gap={3}>

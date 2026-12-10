@@ -1,4 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next"
+import { announcementEventBits } from "@/lib/event-announcements"
 import { getServerSession } from "next-auth"
 import { Types } from "mongoose"
 import { authOptions } from "@/pages/api/auth/[...nextauth]"
@@ -173,11 +174,14 @@ export function toEventOption(e: any) {
 		privacy: e.privacy || "public",
 		status: e.status || "",
 		datePoll: !!e.datePoll?.isActive,
+		// The announcement banner borrows these from the event it promotes (lead image + chips).
+		...announcementEventBits(e),
 	}
 }
 
 /** Fields `toEventOption` reads — use as the `.select()` so the two can't drift. */
-export const EVENT_OPTION_FIELDS = "name slug startsOn endsOn timezone location venueName description privacy status datePoll.isActive"
+export const EVENT_OPTION_FIELDS =
+	"name slug startsOn endsOn timezone location venueName description privacy status datePoll.isActive images videos mediaOrder benefits"
 
 const DRAFT_SUBJECT_MAX = 300
 const DRAFT_MESSAGE_MAX = 200 * 1024

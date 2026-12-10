@@ -56,12 +56,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 	const f = parsed.fields
 	const emailLocked = announcementEmailLocked(existing.emailStatus)
 
-	const $set: Record<string, any> = { title: f.title, eventIds: f.eventIds, isActive: f.isActive, ...audit }
+	const $set: Record<string, any> = { eventIds: f.eventIds, isActive: f.isActive, ...audit }
 	const $unset: Record<string, ""> = {}
 	const setOrUnset = (key: string, value: unknown) => {
 		if (value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) $unset[key] = ""
 		else $set[key] = value
 	}
+	setOrUnset("title", f.title)
 	setOrUnset("message", f.message)
 	setOrUnset("imageUrl", f.imageUrl)
 	setOrUnset("ctaLabel", f.ctaLabel)
