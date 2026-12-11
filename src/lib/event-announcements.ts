@@ -16,6 +16,10 @@ export const ANNOUNCEMENT_CTA_MAX = 40
 export const ANNOUNCEMENT_DEFAULT_CTA = "View event"
 /** Pages one announcement may show on. Far above the number of events, still a bound. */
 export const ANNOUNCEMENT_MAX_EVENTS = 5000
+/** Banners one event page shows at once, as slides (2026-12-11). Past this, nobody looks. */
+export const ANNOUNCEMENT_MAX_SLIDES = 5
+/** Auto-advance between slides. Stops for good on the visitor's first touch; never under reduced motion. */
+export const ANNOUNCEMENT_SLIDE_MS = 7000
 
 /**
  * Email pacing — at most this many emails per round, ACROSS all announcements, so SendGrid only
