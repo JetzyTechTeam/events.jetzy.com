@@ -181,7 +181,7 @@ export function toEventOption(e: any) {
 
 /** Fields `toEventOption` reads — use as the `.select()` so the two can't drift. */
 export const EVENT_OPTION_FIELDS =
-	"name slug startsOn endsOn timezone location venueName description privacy status datePoll.isActive images videos mediaOrder benefits"
+	"name slug startsOn endsOn timezone location venueName description privacy status datePoll.isActive images videos mediaOrder benefits hasStartTime locationDisclosedAfterBooking"
 
 const DRAFT_SUBJECT_MAX = 300
 const DRAFT_MESSAGE_MAX = 200 * 1024

@@ -85,6 +85,8 @@ type EventOption = {
 	/** The banner borrows these from the event it promotes (`announcementEventBits`). */
 	leadMedia?: { url: string; type: "image" | "video" } | null
 	benefits?: string[]
+	when?: string
+	where?: string
 }
 /** A row of the past-events list — only events an admin created (see the route). */
 type PastEvent = EventOption & {
@@ -206,7 +208,8 @@ function LinkedEventPicker({ selected, onPick }: { selected: EventOption | null;
 	}, [search])
 	const { data: events = [], isFetching } = useQuery<EventOption[]>({
 		queryKey: ["announcement-link-events", debounced],
-		queryFn: async () => (await axios.get("/api/admin/attendee-mail/events", { params: { search: debounced } })).data?.data || [],
+		// Upcoming, live and date-TBD only — an ended event can't be promoted.
+		queryFn: async () => (await axios.get("/api/admin/attendee-mail/events", { params: { search: debounced, upcoming: "1" } })).data?.data || [],
 		staleTime: 30_000,
 	})
 	return (
@@ -599,6 +602,8 @@ export default function AnnouncementsPage() {
 		imageUrl: shownMedia?.url || "",
 		...(shownMedia?.type === "video" ? { imageIsVideo: true } : {}),
 		benefits: form.linkedEvent?.benefits || [],
+		when: form.linkedEvent?.when || "",
+		where: form.linkedEvent?.where || "",
 		ctaLabel: form.ctaLabel || ANNOUNCEMENT_DEFAULT_CTA,
 		linkUrl: linkTarget,
 	}
@@ -654,7 +659,7 @@ export default function AnnouncementsPage() {
 
 						{form.linkedEvent ? (
 							<Text fontSize="xs" color="gray.400" mt={3}>
-								The banner uses this event&apos;s name, image and benefits automatically — and keeps up if the event is edited.
+								The banner uses this event&apos;s name, image, date, place and benefits automatically — and keeps up if the event is edited.
 								{form.linkedEvent.benefits && form.linkedEvent.benefits.length > 0 ? ` Benefits shown: ${form.linkedEvent.benefits.join(", ")}.` : " This event has no benefits to show."}
 							</Text>
 						) : null}

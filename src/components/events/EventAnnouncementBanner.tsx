@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react"
 import { announcementDismissKey, type PublicAnnouncement } from "@/lib/event-announcements"
+import { DateTimeSVG, LocationSVG } from "@/assets/icons"
 
 /**
  * An admin announcement at the top of an event page — e.g. "Join our holiday party" on every past
@@ -84,6 +85,27 @@ export default function EventAnnouncementBanner({ announcement, preview = false 
 						</div>
 					) : null}
 					<p className="text-lg font-bold leading-snug sm:text-xl">{announcement.title}</p>
+					{announcement.when || announcement.where ? (
+						// The promoted event's date and place, read live from it (`announcementEventBits`).
+						<div className="flex flex-col gap-1 text-sm text-gray-300">
+							{announcement.when ? (
+								<div className="flex items-center gap-2">
+									<span className="shrink-0">
+										<DateTimeSVG />
+									</span>
+									<span>{announcement.when}</span>
+								</div>
+							) : null}
+							{announcement.where ? (
+								<div className="flex items-center gap-2">
+									<span className="shrink-0">
+										<LocationSVG />
+									</span>
+									<span className="line-clamp-2 [overflow-wrap:anywhere]">{announcement.where}</span>
+								</div>
+							) : null}
+						</div>
+					) : null}
 					{announcement.message ? <p className="whitespace-pre-line text-sm text-gray-300">{announcement.message}</p> : null}
 					{announcement.linkUrl ? (
 						<div className="pt-1">
