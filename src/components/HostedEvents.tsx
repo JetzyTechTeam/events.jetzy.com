@@ -87,7 +87,7 @@ import { getEventZone, normalizeTimezone } from "@/utils/eventTime"
 import { useRouter } from "next/router";
 import { isPreviewQuery } from "@/lib/event-preview"
 import PreviewBanner from "@/components/events/PreviewBanner"
-import EventAnnouncementBanner from "@/components/events/EventAnnouncementBanner"
+import EventAnnouncementSlider from "@/components/events/EventAnnouncementSlider"
 import type { PublicAnnouncement } from "@/lib/event-announcements"
 
 dayjs.extend(utc)
@@ -161,11 +161,11 @@ const settings = {
 
 type Props = {
 	event: IEvent
-	/** Admin banner for this page (`/console/admin/announcements`), resolved server-side. */
-	announcement?: PublicAnnouncement | null
+	/** Admin banners for this page (`/console/admin/announcements`), resolved server-side; shown as slides. */
+	announcements?: PublicAnnouncement[]
 }
 
-export default function HostedEvents({ event, announcement }: Props) {
+export default function HostedEvents({ event, announcements = [] }: Props) {
 	const [shareUrl, setShareUrl] = useState("")
 	const [activeTab, setActiveTab] = useState<"bookings" | "waiting-list" | "approvals">("bookings")
 	// Once an event is over, the description and the ticket list are history — the photos are
@@ -1247,9 +1247,9 @@ export default function HostedEvents({ event, announcement }: Props) {
 				)}
 				{/* `pb-32` while editing is gone with the floating save bar it was clearing. */}
 				<div className="min-h-screen py-8 px-4 sm:px-6 lg:px-7">
-					{announcement && (
+					{announcements.length > 0 && (
 						<div className={`${isDatePollActive ? "max-w-6xl" : "max-w-4xl"} mx-auto mb-6`}>
-							<EventAnnouncementBanner announcement={announcement} />
+							<EventAnnouncementSlider announcements={announcements} />
 						</div>
 					)}
 					<div className={`${isDatePollActive ? "max-w-6xl" : "max-w-4xl"} mx-auto mb-6 flex flex-wrap items-center justify-between gap-3`}>

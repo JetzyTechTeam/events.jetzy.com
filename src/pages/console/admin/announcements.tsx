@@ -59,6 +59,7 @@ import type { BlastAttachment } from "@/lib/blast-attachments"
 import {
 	ANNOUNCEMENT_CTA_MAX,
 	ANNOUNCEMENT_DEFAULT_CTA,
+	ANNOUNCEMENT_MAX_SLIDES,
 	ANNOUNCEMENT_MESSAGE_MAX,
 	ANNOUNCEMENT_TITLE_MAX,
 	announcementIsLive,
@@ -125,6 +126,8 @@ type ListRow = {
 	sentAt?: string
 	createdAt?: string
 	createdByEmail?: string
+	/** Sent only for a LIVE banner — to spot other banners on the same events. */
+	eventIds?: string[]
 }
 
 const PHONE = "@media screen and (max-width: 47.99em)"
@@ -441,6 +444,11 @@ export default function AnnouncementsPage() {
 		const hide = new Set(visiblePast.map((e) => e._id))
 		set("eventIds", narrowed ? form.eventIds.filter((id) => !hide.has(id)) : [])
 	}
+	// Other LIVE banners on any of the chosen events — the event page shows them together as slides.
+	const sharing = useMemo(
+		() => list.filter((a) => a._id !== editingId && a.eventIds?.some((id) => chosen.has(id))),
+		[list, editingId, chosen],
+	)
 	// Events chosen earlier that are no longer "past" (or were deleted) stay chosen; say so.
 	const chosenNotListed = form.eventIds.filter((id) => !listedPast.some((e) => e._id === id)).length
 
@@ -1129,6 +1137,15 @@ export default function AnnouncementsPage() {
 									}
 									right={<Badge colorScheme="orange" variant="subtle" fontSize="xs" px={2} py={0.5}>{form.eventIds.length} chosen</Badge>}
 								>
+									{form.isActive && sharing.length > 0 && (
+										<Flex mb={4} gap={2} align="flex-start" bg="rgba(66,153,225,0.08)" border="1px solid rgba(66,153,225,0.35)" borderRadius="md" px={3} py={2.5}>
+											<Text fontSize="xs" color="blue.100">
+												<strong>{sharing.length} other live {sharing.length === 1 ? "announcement also shows" : "announcements also show"}</strong> on some of these events
+												{` (${sharing.slice(0, 3).map((a) => `“${a.title}”`).join(", ")}${sharing.length > 3 ? ` +${sharing.length - 3}` : ""}).`}{" "}
+												Those pages show the banners as slides — soonest event first, at most {ANNOUNCEMENT_MAX_SLIDES}.
+											</Text>
+										</Flex>
+									)}
 									<InputGroup mb={3}>
 										<InputLeftElement pointerEvents="none"><SearchIcon color="gray.500" /></InputLeftElement>
 										<Input value={pastSearch} onChange={(e) => setPastSearch(e.target.value)} placeholder="Search past events…" autoComplete="off" {...fieldProps} />

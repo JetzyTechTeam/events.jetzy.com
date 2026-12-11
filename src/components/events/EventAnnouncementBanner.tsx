@@ -10,23 +10,37 @@ import { DateTimeSVG, LocationSVG } from "@/assets/icons"
  * A visitor can close it; that is remembered per announcement in localStorage, so a NEW
  * announcement still shows. `preview` (the admin page) never reads or writes that memory.
  */
-export default function EventAnnouncementBanner({ announcement, preview = false }: { announcement: PublicAnnouncement; preview?: boolean }) {
+export default function EventAnnouncementBanner({
+	announcement,
+	preview = false,
+	onClose,
+	fill = false,
+}: {
+	announcement: PublicAnnouncement
+	preview?: boolean
+	/** Set by the slider (`EventAnnouncementSlider`), which owns the closed-banner memory then. */
+	onClose?: () => void
+	/** Stretch to the parent's height — every slide matches the tallest. */
+	fill?: boolean
+}) {
+	const controlled = !!onClose
 	// Starts hidden on the real page until localStorage has been read, so a closed banner doesn't
 	// flash on every load.
-	const [dismissed, setDismissed] = useState(!preview)
+	const [dismissed, setDismissed] = useState(!preview && !controlled)
 
 	useEffect(() => {
-		if (preview) return
+		if (preview || controlled) return
 		try {
 			setDismissed(localStorage.getItem(announcementDismissKey(announcement._id)) === "1")
 		} catch {
 			setDismissed(false)
 		}
-	}, [announcement._id, preview])
+	}, [announcement._id, preview, controlled])
 
-	if (dismissed) return null
+	if (dismissed && !controlled) return null
 
 	const close = () => {
+		if (onClose) return onClose()
 		setDismissed(true)
 		if (preview) return
 		try {
@@ -40,10 +54,10 @@ export default function EventAnnouncementBanner({ announcement, preview = false 
 
 	return (
 		<div
-			className="relative overflow-hidden rounded-2xl border border-[#F79432] bg-gradient-to-r from-[#2A1A0C] to-[#1E1E1E] text-white shadow-lg"
-			role="region"
-			aria-label="Announcement"
+			className={`relative overflow-hidden rounded-2xl border border-[#F79432] bg-gradient-to-r from-[#2A1A0C] to-[#1E1E1E] text-white shadow-lg ${fill ? "h-full" : ""}`}
+			{...(controlled ? {} : { role: "region", "aria-label": "Announcement" })}
 			data-track="event-announcement"
+			data-announcement-id={announcement._id}
 		>
 			<button
 				type="button"
@@ -54,7 +68,7 @@ export default function EventAnnouncementBanner({ announcement, preview = false 
 			>
 				×
 			</button>
-			<div className="flex flex-col sm:flex-row">
+			<div className={`flex flex-col sm:flex-row ${fill ? "h-full" : ""}`}>
 				{announcement.imageUrl ? (
 					<div className="flex shrink-0 items-center justify-center bg-black sm:w-56">
 						{announcement.imageIsVideo ? (

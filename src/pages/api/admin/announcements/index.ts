@@ -4,6 +4,7 @@ import { ensureDbConnected } from "@/configs/database"
 import { EventAnnouncements } from "@/models/admin/event-announcements"
 import { requireAdminSession } from "@/lib/attendee-mail-server"
 import { parseAnnouncementBody } from "@/lib/event-announcements-server"
+import { announcementIsLive } from "@/lib/event-announcements"
 import { stripHtml } from "@/utils/text"
 
 /**
@@ -33,7 +34,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			_id: String(r._id),
 			title: r.title || (r.linkedEventId && nameById.get(String(r.linkedEventId))) || "Untitled announcement",
 			eventCount: r.eventIds?.length || 0,
-			eventIds: undefined,
+			// Only for a LIVE banner — the admin page warns when another live one shares events
+			// (the event page then shows them as slides).
+			eventIds: announcementIsLive(r) ? (r.eventIds || []).map(String) : undefined,
 		}))
 		return res.status(200).json({ data: JSON.parse(JSON.stringify(data)) })
 	}

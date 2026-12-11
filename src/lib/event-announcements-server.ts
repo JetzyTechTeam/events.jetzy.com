@@ -4,6 +4,7 @@ import {
 	ANNOUNCEMENT_CTA_MAX,
 	ANNOUNCEMENT_DEFAULT_CTA,
 	ANNOUNCEMENT_MAX_EVENTS,
+	ANNOUNCEMENT_MAX_SLIDES,
 	ANNOUNCEMENT_MESSAGE_MAX,
 	ANNOUNCEMENT_TITLE_MAX,
 	announcementEventBits,
@@ -17,19 +18,21 @@ import type { EventMedia } from "@/lib/event-media"
  */
 
 /**
- * The newest live announcement for one event page, ready to render, or null.
+ * Every live announcement for one event page, ready to render as slides — at most
+ * `ANNOUNCEMENT_MAX_SLIDES`, soonest promoted event first (no date / a plain link last).
+ * Two announcements promoting the SAME event show once: the newest wins.
  * NEVER THROWS — a banner is decoration; a failure here must not take down the event page.
  * The page that IS the promoted event never shows its own banner.
  */
-export async function liveAnnouncementForEvent(eventId: string): Promise<PublicAnnouncement | null> {
+export async function liveAnnouncementsForEvent(eventId: string): Promise<PublicAnnouncement[]> {
 	try {
-		if (!Types.ObjectId.isValid(eventId)) return null
+		if (!Types.ObjectId.isValid(eventId)) return []
 		const { ensureDbConnected } = await import("@/configs/database")
 		await ensureDbConnected()
 		const { EventAnnouncements } = await import("@/models/admin/event-announcements")
 		const id = new Types.ObjectId(eventId)
 		const now = new Date()
-		const doc: any = await EventAnnouncements.findOne({
+		const docs: any[] = await EventAnnouncements.find({
 			eventIds: id,
 			isActive: true,
 			isDeleted: { $ne: true },
@@ -38,52 +41,106 @@ export async function liveAnnouncementForEvent(eventId: string): Promise<PublicA
 		})
 			.select("title message imageUrl ctaLabel linkedEventId linkUrl")
 			.sort({ updatedAt: -1 })
+			.limit(50)
 			.lean()
-		if (!doc) return null
+		if (docs.length === 0) return []
 
-		// The linked event supplies the name, lead image and benefits LIVE — so editing the event
-		// updates every banner promoting it. The admin's own title / image win when set.
-		const target = doc.linkedEventId ? await linkedEventTarget(String(doc.linkedEventId)) : null
-		const linkUrl = doc.linkedEventId ? target?.path || "" : doc.linkUrl || ""
-		const title = doc.title || target?.name || ""
-		if (!title) return null
-		const media = doc.imageUrl ? { url: doc.imageUrl, type: "image" as const } : target?.leadMedia || null
-		return {
-			_id: String(doc._id),
-			title,
-			message: doc.message || "",
-			imageUrl: media?.url || "",
-			...(media?.type === "video" ? { imageIsVideo: true } : {}),
-			benefits: target?.benefits || [],
-			when: target?.when || "",
-			where: target?.where || "",
-			ctaLabel: doc.ctaLabel || ANNOUNCEMENT_DEFAULT_CTA,
-			linkUrl,
-		}
+		// Newest first already, so the first one per promoted event is the one that stays.
+		const seen = new Set<string>()
+		const unique = docs.filter((d) => {
+			if (!d.linkedEventId) return true
+			const key = String(d.linkedEventId)
+			if (seen.has(key)) return false
+			seen.add(key)
+			return true
+		})
+
+		// The linked event supplies the name, lead image, benefits, date and place LIVE — so editing
+		// the event updates every banner promoting it. The admin's own title / image win when set.
+		const targets = await linkedEventTargets(unique.filter((d) => d.linkedEventId).map((d) => String(d.linkedEventId)))
+		const slides: { a: PublicAnnouncement; startsAt: number | null; order: number }[] = []
+		unique.forEach((doc, order) => {
+			const target = doc.linkedEventId ? targets.get(String(doc.linkedEventId)) || null : null
+			// A linked event that's gone leaves a dead button, and one that has ENDED is a dead promotion
+			// (its banner's show-until may have been cleared) — skip the slide either way.
+			if (doc.linkedEventId && (!target || target.ended)) return
+			const title = doc.title || target?.name || ""
+			if (!title) return
+			const media = doc.imageUrl ? { url: doc.imageUrl, type: "image" as const } : target?.leadMedia || null
+			slides.push({
+				order,
+				startsAt: target?.startsAt ?? null,
+				a: {
+					_id: String(doc._id),
+					title,
+					message: doc.message || "",
+					imageUrl: media?.url || "",
+					...(media?.type === "video" ? { imageIsVideo: true } : {}),
+					benefits: target?.benefits || [],
+					when: target?.when || "",
+					where: target?.where || "",
+					ctaLabel: doc.ctaLabel || ANNOUNCEMENT_DEFAULT_CTA,
+					linkUrl: doc.linkedEventId ? target?.path || "" : doc.linkUrl || "",
+				},
+			})
+		})
+		slides.sort((x, y) => {
+			if (x.startsAt != null && y.startsAt != null && x.startsAt !== y.startsAt) return x.startsAt - y.startsAt
+			if (x.startsAt != null && y.startsAt == null) return -1
+			if (x.startsAt == null && y.startsAt != null) return 1
+			return x.order - y.order
+		})
+		return slides.slice(0, ANNOUNCEMENT_MAX_SLIDES).map((s) => s.a)
 	} catch (err) {
-		console.error("liveAnnouncementForEvent failed:", err)
-		return null
+		console.error("liveAnnouncementsForEvent failed:", err)
+		return []
 	}
 }
 
-/** The promoted event's name, its page (site path and absolute url), lead media, benefits, when and where. Null if gone. */
-export async function linkedEventTarget(
-	eventId: string,
-): Promise<{ name: string; path: string; url: string; leadMedia: EventMedia | null; benefits: string[]; when: string; where: string } | null> {
-	if (!Types.ObjectId.isValid(eventId)) return null
+type LinkedEventTarget = {
+	name: string
+	path: string
+	url: string
+	leadMedia: EventMedia | null
+	benefits: string[]
+	when: string
+	where: string
+	/** Start instant (ms), for ordering slides. Null = no date yet. */
+	startsAt: number | null
+	/** Over, by the ENDED badge's rule (`getEventStatus`). */
+	ended: boolean
+}
+
+const LINKED_EVENT_FIELDS = "name slug images videos mediaOrder benefits startsOn endsOn hasEndTime timezone hasStartTime datePoll.isActive location venueName locationDisclosedAfterBooking"
+
+/** The promoted events, by id, in ONE query. Missing / deleted ones are simply absent. */
+export async function linkedEventTargets(eventIds: string[]): Promise<Map<string, LinkedEventTarget>> {
+	const ids = Array.from(new Set(eventIds)).filter((x) => Types.ObjectId.isValid(x)).map((x) => new Types.ObjectId(x))
+	const out = new Map<string, LinkedEventTarget>()
+	if (ids.length === 0) return out
 	const { Events } = await import("@/models/events")
 	const { eventPath, eventUrl } = await import("@/lib/event-slug")
-	const e: any = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false })
-		.select("name slug images videos mediaOrder benefits startsOn timezone hasStartTime datePoll.isActive location venueName locationDisclosedAfterBooking")
-		.lean()
-	if (!e) return null
-	const slugOrId = e.slug || String(e._id)
-	return {
-		name: stripHtml(e.name || "") || "Jetzy event",
-		path: eventPath(slugOrId),
-		url: eventUrl(process.env.NEXT_PUBLIC_URL || "", slugOrId),
-		...announcementEventBits(e),
+	const { getEventStatus } = await import("@/utils/eventSort")
+	const now = Date.now()
+	const events: any[] = await Events.find({ _id: { $in: ids }, isDeleted: false }).select(LINKED_EVENT_FIELDS).lean()
+	for (const e of events) {
+		const slugOrId = e.slug || String(e._id)
+		const start = e.startsOn ? new Date(e.startsOn).getTime() : NaN
+		out.set(String(e._id), {
+			name: stripHtml(e.name || "") || "Jetzy event",
+			path: eventPath(slugOrId),
+			url: eventUrl(process.env.NEXT_PUBLIC_URL || "", slugOrId),
+			...announcementEventBits(e),
+			startsAt: Number.isNaN(start) ? null : start,
+			ended: getEventStatus(e, now) === "past",
+		})
 	}
+	return out
+}
+
+/** One promoted event's name, page (site path and absolute url), lead media, benefits, when and where. Null if gone. */
+export async function linkedEventTarget(eventId: string): Promise<LinkedEventTarget | null> {
+	return (await linkedEventTargets([eventId])).get(eventId) || null
 }
 
 export type AnnouncementFields = {
