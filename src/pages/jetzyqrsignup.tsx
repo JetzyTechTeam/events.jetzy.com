@@ -64,8 +64,11 @@ export default function JetzyQRSignup() {
 
                         {/* Form Content */}
                         <div className="px-6 sm:px-12 py-8 flex flex-col items-center flex-1">
-                            <h1 className="text-2xl sm:text-3xl font-bold text-center mb-1 text-[#1A1A1A]">Welcome to Jetzy</h1>
-                            <p className="text-gray-500 text-center text-[14px] sm:text-[15px] mb-8 px-2 sm:px-6 leading-relaxed">
+                            <h1 className="text-2xl sm:text-3xl font-bold text-center mb-2 text-[#1A1A1A]">Welcome to Jetzy</h1>
+                            <p className="text-center text-[22px] sm:text-[28px] font-extrabold leading-tight tracking-[-0.01em] text-[#1A1A1A] mb-3 px-2">
+                                Join Jetzy and get up to <span className="text-[#F79432]">70% discount</span>
+                            </p>
+                            <p className="text-gray-500 text-center text-[16px] sm:text-[18px] mb-8 px-2 sm:px-6 leading-relaxed">
                                 Jetzy is an &quot;invite-only&quot; social club where you can access VIP perks and exclusive discounts of up to 70% for travel &amp; leisure.
                             </p>
 
