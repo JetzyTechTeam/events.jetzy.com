@@ -1,73 +1,37 @@
-import React, { useEffect, useState } from "react"
-import { announcementDismissKey, type PublicAnnouncement } from "@/lib/event-announcements"
+import React from "react"
+import { type PublicAnnouncement } from "@/lib/event-announcements"
 import { DateTimeSVG, LocationSVG } from "@/assets/icons"
 
 /**
  * An admin announcement at the top of an event page — e.g. "Join our holiday party" on every past
- * event. Set up on /console/admin/announcements; the event page's getServerSideProps hands over at
- * most one, already resolved (`liveAnnouncementForEvent`).
+ * event. Set up on /console/admin/announcements; the event page's getServerSideProps hands the live
+ * ones over, already resolved (`liveAnnouncementsForEvent`), and `EventAnnouncementSlider` shows them.
  *
- * A visitor can close it; that is remembered per announcement in localStorage, so a NEW
- * announcement still shows. `preview` (the admin page) never reads or writes that memory.
+ * NOT closable (2026-12-11): the promotion stays visible to every visitor while it is live. The admin
+ * turns it off on the admin page.
+ *
+ * Compact on a phone (shorter image, tighter type and padding) so the event's own media still shows
+ * on the first screen under it.
  */
 export default function EventAnnouncementBanner({
 	announcement,
 	preview = false,
-	onClose,
 	fill = false,
 }: {
 	announcement: PublicAnnouncement
+	/** The admin page's preview — the button doesn't navigate. */
 	preview?: boolean
-	/** Set by the slider (`EventAnnouncementSlider`), which owns the closed-banner memory then. */
-	onClose?: () => void
 	/** Stretch to the parent's height — every slide matches the tallest. */
 	fill?: boolean
 }) {
-	const controlled = !!onClose
-	// Starts hidden on the real page until localStorage has been read, so a closed banner doesn't
-	// flash on every load.
-	const [dismissed, setDismissed] = useState(!preview && !controlled)
-
-	useEffect(() => {
-		if (preview || controlled) return
-		try {
-			setDismissed(localStorage.getItem(announcementDismissKey(announcement._id)) === "1")
-		} catch {
-			setDismissed(false)
-		}
-	}, [announcement._id, preview, controlled])
-
-	if (dismissed && !controlled) return null
-
-	const close = () => {
-		if (onClose) return onClose()
-		setDismissed(true)
-		if (preview) return
-		try {
-			localStorage.setItem(announcementDismissKey(announcement._id), "1")
-		} catch {
-			// Private mode — it simply comes back next visit.
-		}
-	}
-
 	const external = /^https?:\/\//i.test(announcement.linkUrl)
 
 	return (
 		<div
 			className={`relative overflow-hidden rounded-2xl border border-[#F79432] bg-gradient-to-r from-[#2A1A0C] to-[#1E1E1E] text-white shadow-lg ${fill ? "h-full" : ""}`}
-			{...(controlled ? {} : { role: "region", "aria-label": "Announcement" })}
 			data-track="event-announcement"
 			data-announcement-id={announcement._id}
 		>
-			<button
-				type="button"
-				onClick={close}
-				aria-label="Close announcement"
-				data-analytics-ignore=""
-				className="absolute right-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/40 text-lg leading-none text-white hover:bg-black/60"
-			>
-				×
-			</button>
 			<div className={`flex flex-col sm:flex-row ${fill ? "h-full" : ""}`}>
 				{announcement.imageUrl ? (
 					<div className="flex shrink-0 items-center justify-center bg-black sm:w-56">
@@ -79,20 +43,23 @@ export default function EventAnnouncementBanner({
 								muted
 								playsInline
 								preload="metadata"
-								className="max-h-56 w-full object-contain sm:h-full sm:max-h-none"
+								className="max-h-32 w-full object-contain sm:h-full sm:max-h-none"
 							/>
 						) : (
 							// eslint-disable-next-line @next/next/no-img-element
-							<img src={announcement.imageUrl} alt="" className="max-h-56 w-full object-contain sm:h-full sm:max-h-none" />
+							<img src={announcement.imageUrl} alt="" className="max-h-32 w-full object-contain sm:h-full sm:max-h-none" />
 						)}
 					</div>
 				) : null}
-				<div className="flex flex-1 flex-col justify-center gap-2 p-4 pr-10 sm:p-5 sm:pr-12">
+				<div className="flex flex-1 flex-col justify-center gap-1.5 p-3 sm:gap-2 sm:p-5">
 					{announcement.benefits && announcement.benefits.length > 0 ? (
 						// The promoted event's benefit chips, styled as on its own page.
 						<div className="flex flex-wrap gap-1.5">
 							{announcement.benefits.map((benefit, index) => (
-								<span key={index} className="max-w-full rounded-full bg-[#F79432] px-2.5 py-1 text-xs font-bold text-black [overflow-wrap:anywhere]">
+								<span
+									key={index}
+									className="max-w-full rounded-full bg-[#F79432] px-2 py-0.5 text-[11px] font-bold text-black [overflow-wrap:anywhere] sm:px-2.5 sm:py-1 sm:text-xs"
+								>
 									{benefit}
 								</span>
 							))}
@@ -100,12 +67,12 @@ export default function EventAnnouncementBanner({
 					) : null}
 					{/* Two lines, like the event name on every event card (`noOfLines={2}`); the full title
 					    is on hover, and the button opens the event itself. */}
-					<p className="line-clamp-2 text-lg font-bold leading-snug [overflow-wrap:anywhere] sm:text-xl" title={announcement.title}>
+					<p className="line-clamp-2 text-base font-bold leading-snug [overflow-wrap:anywhere] sm:text-xl" title={announcement.title}>
 						{announcement.title}
 					</p>
 					{announcement.when || announcement.where ? (
 						// The promoted event's date and place, read live from it (`announcementEventBits`).
-						<div className="flex flex-col gap-1 text-sm text-gray-300">
+						<div className="flex flex-col gap-1 text-xs text-gray-300 sm:text-sm">
 							{announcement.when ? (
 								<div className="flex items-center gap-2">
 									<span className="shrink-0">
@@ -126,16 +93,18 @@ export default function EventAnnouncementBanner({
 					) : null}
 					{/* Clamped too — a long message turned the banner into a wall of text above the event. */}
 					{announcement.message ? (
-						<p className="line-clamp-3 whitespace-pre-line text-sm text-gray-300 [overflow-wrap:anywhere]">{announcement.message}</p>
+						<p className="line-clamp-2 whitespace-pre-line text-xs text-gray-300 [overflow-wrap:anywhere] sm:line-clamp-3 sm:text-sm">
+							{announcement.message}
+						</p>
 					) : null}
 					{announcement.linkUrl ? (
-						<div className="pt-1">
+						<div className="pt-0.5 sm:pt-1">
 							<a
 								href={announcement.linkUrl}
 								{...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
 								onClick={preview ? (e) => e.preventDefault() : undefined}
 								data-track="event-announcement-cta"
-								className="inline-block rounded-lg bg-[#F79432] px-5 py-2 text-sm font-semibold text-black hover:bg-[#E68422]"
+								className="inline-block rounded-lg bg-[#F79432] px-4 py-1.5 text-sm font-semibold text-black hover:bg-[#E68422] sm:px-5 sm:py-2"
 							>
 								{announcement.ctaLabel}
 							</a>

@@ -1248,7 +1248,7 @@ export default function HostedEvents({ event, announcements = [] }: Props) {
 				{/* `pb-32` while editing is gone with the floating save bar it was clearing. */}
 				<div className="min-h-screen py-8 px-4 sm:px-6 lg:px-7">
 					{announcements.length > 0 && (
-						<div className={`${isDatePollActive ? "max-w-6xl" : "max-w-4xl"} mx-auto mb-6`}>
+						<div className={`${isDatePollActive ? "max-w-6xl" : "max-w-4xl"} mx-auto mb-8 sm:mb-6`}>
 							<EventAnnouncementSlider announcements={announcements} />
 						</div>
 					)}
