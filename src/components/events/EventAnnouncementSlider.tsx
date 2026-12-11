@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import EventAnnouncementBanner from "@/components/events/EventAnnouncementBanner"
-import { ANNOUNCEMENT_SLIDE_MS, announcementDismissKey, type PublicAnnouncement } from "@/lib/event-announcements"
+import { ANNOUNCEMENT_SLIDE_MS, type PublicAnnouncement } from "@/lib/event-announcements"
 
 /**
  * Every live admin announcement for an event page, as slides (2026-12-11). One banner at a time so
@@ -14,43 +14,26 @@ import { ANNOUNCEMENT_SLIDE_MS, announcementDismissKey, type PublicAnnouncement 
  *  - Auto-advance every `ANNOUNCEMENT_SLIDE_MS`. Paused while hovered or the tab is hidden; STOPS for
  *    good on the visitor's first touch, wheel, key or control click; never runs under
  *    prefers-reduced-motion.
- *  - ✕ closes that slide only (remembered per announcement, the same key a single banner used).
- *    All closed = nothing renders.
+ *  - No close button (2026-12-11): a live promotion stays visible; the admin turns it off.
  *  - Every slide is the height of the tallest (flex stretch), so the page doesn't jump.
  *  - One slide = no controls, no auto-advance — exactly the single banner.
  */
 export default function EventAnnouncementSlider({ announcements }: { announcements: PublicAnnouncement[] }) {
-	// Hidden until localStorage has been read, so a closed banner doesn't flash on every load.
-	const [ready, setReady] = useState(false)
-	const [closed, setClosed] = useState<Set<string>>(new Set())
 	const [index, setIndex] = useState(0)
 	const [hovered, setHovered] = useState(false)
 	const [stopped, setStopped] = useState(false)
 	const [reducedMotion, setReducedMotion] = useState(false)
 	const trackRef = useRef<HTMLDivElement>(null)
-	// By id, so a parent re-render with an equal list doesn't reset what the visitor closed.
-	const idsKey = announcements.map((a) => a._id).join(",")
 
 	useEffect(() => {
-		const next = new Set<string>()
-		for (const a of announcements) {
-			try {
-				if (localStorage.getItem(announcementDismissKey(a._id)) === "1") next.add(a._id)
-			} catch {
-				// Private mode — nothing remembered.
-			}
-		}
-		setClosed(next)
-		setReady(true)
 		try {
 			setReducedMotion(window.matchMedia("(prefers-reduced-motion: reduce)").matches)
 		} catch {
 			// Old browser — keep motion.
 		}
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [idsKey])
+	}, [])
 
-	const visible = announcements.filter((a) => !closed.has(a._id))
+	const visible = announcements
 	const count = visible.length
 	const multi = count > 1
 
@@ -73,7 +56,7 @@ export default function EventAnnouncementSlider({ announcements }: { announcemen
 		if (i !== index && i >= 0 && i < count) setIndex(i)
 	}
 
-	// Keep the current slide in view when slides are removed or the width changes.
+	// Keep the current slide in view when the list or the width changes.
 	useEffect(() => {
 		if (index > count - 1) setIndex(Math.max(0, count - 1))
 	}, [count, index])
@@ -85,27 +68,17 @@ export default function EventAnnouncementSlider({ announcements }: { announcemen
 
 	// Auto-advance.
 	useEffect(() => {
-		if (!ready || !multi || stopped || hovered || reducedMotion) return
+		if (!multi || stopped || hovered || reducedMotion) return
 		const t = window.setTimeout(() => {
 			if (document.visibilityState === "visible") goTo(index + 1)
 		}, ANNOUNCEMENT_SLIDE_MS)
 		return () => window.clearTimeout(t)
-	}, [ready, multi, stopped, hovered, reducedMotion, index, goTo])
+	}, [multi, stopped, hovered, reducedMotion, index, goTo])
 
 	const stop = () => setStopped(true)
 
-	const close = (id: string) => {
-		try {
-			localStorage.setItem(announcementDismissKey(id), "1")
-		} catch {
-			// Private mode — it simply comes back next visit.
-		}
-		stop()
-		setClosed((prev) => new Set(prev).add(id))
-	}
-
-	if (!ready || count === 0) return null
-	if (!multi) return <EventAnnouncementBanner announcement={visible[0]} onClose={() => close(visible[0]._id)} />
+	if (count === 0) return null
+	if (!multi) return <EventAnnouncementBanner announcement={visible[0]} />
 
 	const dots = (size: "sm" | "md") =>
 		visible.map((a, i) => (
@@ -176,7 +149,7 @@ export default function EventAnnouncementSlider({ announcements }: { announcemen
 						aria-label={`${i + 1} of ${count}`}
 						className="w-full shrink-0 snap-start snap-always"
 					>
-						<EventAnnouncementBanner announcement={a} onClose={() => close(a._id)} fill />
+						<EventAnnouncementBanner announcement={a} fill />
 					</div>
 				))}
 			</div>
@@ -191,7 +164,7 @@ export default function EventAnnouncementSlider({ announcements }: { announcemen
 			</div>
 
 			{/* Phone: dots under the banner; swiping moves it. */}
-			<div className="mt-3 flex items-center justify-center gap-2 sm:hidden">{dots("md")}</div>
+			<div className="mt-2.5 flex items-center justify-center gap-2 sm:hidden">{dots("md")}</div>
 		</div>
 	)
 }

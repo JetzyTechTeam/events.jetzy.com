@@ -101,9 +101,6 @@ export function announcementIsLive(a: { isActive?: boolean; isDeleted?: boolean;
 	return Number.isNaN(until) ? true : until > now
 }
 
-/** localStorage key for a visitor who closed this banner. Per announcement, so a new one shows. */
-export const announcementDismissKey = (id: string) => `jetzy_announce_dismissed:${id}`
-
 /**
  * A link the admin typed. Adds `https://` to a bare `www.x.com` (relative = dead link) and refuses
  * anything that isn't http(s) or a site path. Returns "" when empty, null when refused.
