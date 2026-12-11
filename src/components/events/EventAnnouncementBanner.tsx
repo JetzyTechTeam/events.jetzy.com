@@ -84,7 +84,11 @@ export default function EventAnnouncementBanner({ announcement, preview = false 
 							))}
 						</div>
 					) : null}
-					<p className="text-lg font-bold leading-snug sm:text-xl">{announcement.title}</p>
+					{/* Two lines, like the event name on every event card (`noOfLines={2}`); the full title
+					    is on hover, and the button opens the event itself. */}
+					<p className="line-clamp-2 text-lg font-bold leading-snug [overflow-wrap:anywhere] sm:text-xl" title={announcement.title}>
+						{announcement.title}
+					</p>
 					{announcement.when || announcement.where ? (
 						// The promoted event's date and place, read live from it (`announcementEventBits`).
 						<div className="flex flex-col gap-1 text-sm text-gray-300">
@@ -106,7 +110,10 @@ export default function EventAnnouncementBanner({ announcement, preview = false 
 							) : null}
 						</div>
 					) : null}
-					{announcement.message ? <p className="whitespace-pre-line text-sm text-gray-300">{announcement.message}</p> : null}
+					{/* Clamped too — a long message turned the banner into a wall of text above the event. */}
+					{announcement.message ? (
+						<p className="line-clamp-3 whitespace-pre-line text-sm text-gray-300 [overflow-wrap:anywhere]">{announcement.message}</p>
+					) : null}
 					{announcement.linkUrl ? (
 						<div className="pt-1">
 							<a
