@@ -55,6 +55,8 @@ export async function liveAnnouncementForEvent(eventId: string): Promise<PublicA
 			imageUrl: media?.url || "",
 			...(media?.type === "video" ? { imageIsVideo: true } : {}),
 			benefits: target?.benefits || [],
+			when: target?.when || "",
+			where: target?.where || "",
 			ctaLabel: doc.ctaLabel || ANNOUNCEMENT_DEFAULT_CTA,
 			linkUrl,
 		}
@@ -64,14 +66,16 @@ export async function liveAnnouncementForEvent(eventId: string): Promise<PublicA
 	}
 }
 
-/** The promoted event's name, its page (site path and absolute url), lead media and benefits. Null if gone. */
+/** The promoted event's name, its page (site path and absolute url), lead media, benefits, when and where. Null if gone. */
 export async function linkedEventTarget(
 	eventId: string,
-): Promise<{ name: string; path: string; url: string; leadMedia: EventMedia | null; benefits: string[] } | null> {
+): Promise<{ name: string; path: string; url: string; leadMedia: EventMedia | null; benefits: string[]; when: string; where: string } | null> {
 	if (!Types.ObjectId.isValid(eventId)) return null
 	const { Events } = await import("@/models/events")
 	const { eventPath, eventUrl } = await import("@/lib/event-slug")
-	const e: any = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }).select("name slug images videos mediaOrder benefits").lean()
+	const e: any = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false })
+		.select("name slug images videos mediaOrder benefits startsOn timezone hasStartTime datePoll.isActive location venueName locationDisclosedAfterBooking")
+		.lean()
 	if (!e) return null
 	const slugOrId = e.slug || String(e._id)
 	return {

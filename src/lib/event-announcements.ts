@@ -1,5 +1,8 @@
 import { eventMedia, type EventMedia } from "@/lib/event-media"
 import { benefitChips } from "@/lib/event-field-limits"
+import { resolveGuestLocation } from "@/lib/event-location"
+import { getEventZone } from "@/utils/eventTime"
+import moment from "moment-timezone"
 
 /**
  * Event-page announcements (admin) — PURE AND CLIENT-SAFE. The banner component, the admin page
@@ -45,6 +48,10 @@ export type PublicAnnouncement = {
 	imageIsVideo?: boolean
 	/** The linked event's benefit chips, as its own page shows them. */
 	benefits?: string[]
+	/** The linked event's date/time in its own zone, e.g. "Sat, Dec 20, 2026 · 7:00 PM EST". */
+	when?: string
+	/** The linked event's place — never the real address when it's withheld until booking. */
+	where?: string
 	ctaLabel: string
 	/** Absolute or site-relative url. Empty = no button. */
 	linkUrl: string
@@ -55,11 +62,31 @@ export type PublicAnnouncement = {
  * its cards show (`eventMedia(event)[0]`, the host's order), and its benefit chips. Read LIVE from the
  * event — never copied onto the announcement — so a later edit to the event shows on the banner.
  */
-export function announcementEventBits(event: any): { leadMedia: EventMedia | null; benefits: string[] } {
+export function announcementEventBits(event: any): { leadMedia: EventMedia | null; benefits: string[]; when: string; where: string } {
 	return {
 		leadMedia: eventMedia(event)[0] || null,
 		benefits: benefitChips(typeof event?.benefits === "string" ? event.benefits : ""),
+		when: announcementWhen(event),
+		where: announcementWhere(event),
 	}
+}
+
+/** Date (and time, when the event has one) in the EVENT's zone — the same rule as the event cards. */
+export function announcementWhen(event: any): string {
+	if (!event?.startsOn) return event?.datePoll?.isActive ? "Date to be decided (polling)" : "Date to be decided"
+	const d = moment.utc(event.startsOn).tz(getEventZone(event.timezone))
+	if (!d.isValid()) return ""
+	const day = d.format("ddd, MMM D, YYYY")
+	return event.hasStartTime !== false ? `${day} · ${d.format("h:mm A z")}` : day
+}
+
+/**
+ * Where, as a guest who hasn't booked may see it. `locationDisclosedAfterBooking` hides the address
+ * on the event's own page, so the banner never shows it either. No venue at all = "" (no line).
+ */
+export function announcementWhere(event: any): string {
+	if (event?.locationDisclosedAfterBooking) return "Address shared after booking"
+	return resolveGuestLocation(event).replace(/\s+/g, " ").trim()
 }
 
 /** Live = switched on, not deleted, and `showUntil` (when set) still ahead. */
