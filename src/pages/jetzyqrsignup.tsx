@@ -3,9 +3,12 @@ import Head from "next/head"
 import Image from "next/image"
 import Link from "next/link"
 import { GetServerSideProps } from "next"
+import { useSession } from "next-auth/react"
+import { FiCalendar, FiChevronRight, FiHome, FiUsers } from "react-icons/fi"
 import { useAnalytics } from "@/contexts/AnalyticsContext"
 import EmailCodeSignIn from "@/components/auth/EmailCodeSignIn"
 import { QR_SIGNUP_SOURCE } from "@/lib/qrSignups"
+import { HOTEL_PORTAL_URL, SOCIAL_PORTAL_URL, hotelPortalLink, openPortal, socialPortalLink } from "@/lib/jetzy-portal-links"
 
 // Image Assets
 import BgImage from "@Jetzy/assets/qrscanner signup/Rectangle background.png"
@@ -27,6 +30,10 @@ const PLAY_STORE_LINK = "https://play.google.com/store/apps/details?id=com.icreo
  */
 export default function JetzyQRSignup() {
     const { sessionId } = useAnalytics()
+    const { data: session } = useSession()
+    // The Jetzy API token the hotel portal and Jetzy Social sign in with (`jetzy-portal-links.ts`).
+    // Read only inside a click handler — never put in an href.
+    const apiToken: string | null = (session as any)?.accessToken || (session?.user as any)?.accessToken || null
 
     const [view, setView] = useState<ViewState>("SIGNUP")
     const [isNewAccount, setIsNewAccount] = useState(false)
@@ -96,6 +103,71 @@ export default function JetzyQRSignup() {
                                 ? <>Your Jetzy account is ready and you&apos;re signed in. Download the Jetzy app and log in with this email address &mdash; the first time, use &quot;Forgot Password&quot; to set a password for the app.</>
                                 : <>You&apos;re signed in. Download the Jetzy app and log in with the same email address.</>}
                         </p>
+
+                        {/* What the account opens up. Hotels + Social open the other portals already
+                            signed in (magic link built on tap only); Events stays on this site. */}
+                        <div className="w-full max-w-[558px] flex flex-col gap-3 mb-8">
+                            {[
+                                {
+                                    id: "perk-hotels",
+                                    icon: <FiHome className="h-6 w-6" />,
+                                    title: "Up to 70% off hotels",
+                                    text: "Member rates on hotels worldwide",
+                                    href: HOTEL_PORTAL_URL,
+                                    open: () => openPortal(hotelPortalLink(apiToken)),
+                                },
+                                {
+                                    id: "perk-events",
+                                    icon: <FiCalendar className="h-6 w-6" />,
+                                    title: "Jetzy events",
+                                    text: "Parties, dinners and trips near you",
+                                    href: "/",
+                                },
+                                {
+                                    id: "perk-social",
+                                    icon: <FiUsers className="h-6 w-6" />,
+                                    title: "Connect with people",
+                                    text: "Meet members on Jetzy Social",
+                                    href: SOCIAL_PORTAL_URL,
+                                    open: () => openPortal(socialPortalLink(apiToken)),
+                                },
+                            ].map((perk) => {
+                                const body = (
+                                    <>
+                                        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#FFF1E3] text-[#F79432]">{perk.icon}</span>
+                                        <span className="flex min-w-0 flex-1 flex-col text-left">
+                                            <span className="text-[17px] sm:text-[18px] font-bold leading-snug text-[#1A1A1A]">{perk.title}</span>
+                                            <span className="text-[14px] sm:text-[15px] text-gray-500">{perk.text}</span>
+                                        </span>
+                                        <FiChevronRight className="h-5 w-5 shrink-0 text-gray-400" />
+                                    </>
+                                )
+                                const cls =
+                                    "flex w-full items-center gap-4 rounded-2xl border border-[#F3D9BF] bg-white px-4 py-3.5 shadow-sm transition-all hover:border-[#F79432] hover:shadow-md active:scale-[0.99]"
+                                return perk.open ? (
+                                    // The plain portal URL in the href (copy / middle-click carry no token);
+                                    // a tap opens the signed-in link in a new tab.
+                                    <a
+                                        key={perk.id}
+                                        id={perk.id}
+                                        href={perk.href}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={(e) => {
+                                            e.preventDefault()
+                                            perk.open!()
+                                        }}
+                                        className={cls}
+                                    >
+                                        {body}
+                                    </a>
+                                ) : (
+                                    <Link key={perk.id} id={perk.id} href={perk.href} className={cls}>
+                                        {body}
+                                    </Link>
+                                )
+                            })}
+                        </div>
 
                         {/* Success Illustration */}
                         <div className="relative w-full max-w-[577px] aspect-[577/385] h-auto mb-8">
