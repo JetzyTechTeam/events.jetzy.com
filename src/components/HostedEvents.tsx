@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { isEventHost, type HostPermission } from "@/lib/event-hosts"
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import dynamic from "next/dynamic"
 import DiscussionBoard from "@/components/events/DiscussionBoard"
@@ -164,9 +164,15 @@ type Props = {
 	event: IEvent
 	/** Admin banners for this page (`/console/admin/announcements`), resolved server-side; shown as slides. */
 	announcements?: PublicAnnouncement[]
+	/**
+	 * What the viewer may do as a host, resolved server-side (`hostPermissions` in
+	 * src/lib/event-hosts.ts): "all" (admin / owner), a co-host's modules, or null. Absent = treat
+	 * every host as "all" (the APIs still refuse what a role doesn't cover).
+	 */
+	hostPermissions?: "all" | HostPermission[] | null
 }
 
-export default function HostedEvents({ event, announcements = [] }: Props) {
+export default function HostedEvents({ event, announcements = [], hostPermissions }: Props) {
 	const [shareUrl, setShareUrl] = useState("")
 	const [activeTab, setActiveTab] = useState<"bookings" | "waiting-list" | "approvals">("bookings")
 	// Once an event is over, the description and the ticket list are history — the photos are
@@ -288,6 +294,9 @@ export default function HostedEvents({ event, announcements = [] }: Props) {
 	const isAdmin = hasAdminRole && !previewAsGuest
 	const isOwner = ownsEvent && !previewAsGuest
 	const canManage = isAdmin || isOwner
+	// Co-host roles: each host tool below asks for its module. Admin and owner always pass.
+	const hostCan = (perm: HostPermission) =>
+		isAdmin || (isOwner && (hostPermissions == null || hostPermissions === "all" || hostPermissions.includes(perm)))
 	const isDatePollActive = !!(clonedEvent?.datePoll?.isActive && clonedEvent?.datePoll?.options?.length)
 
 	// ── Inline editing (admin / event owner) ────────────────────────────────
@@ -938,7 +947,7 @@ export default function HostedEvents({ event, announcements = [] }: Props) {
 	const { data: approvalBookings } = useQuery({
 		queryKey: ["event-bookings", clonedEvent?._id?.toString()],
 		queryFn: async () => (await axios.post("/api/get-bookings", { eventId: clonedEvent?._id })).data || [],
-		enabled: !!canManage && !!clonedEvent?._id,
+		enabled: (hostCan("guests") || hostCan("approvals")) && !!clonedEvent?._id,
 	})
 	const pendingApprovalCount = (approvalBookings as any[] | undefined)?.filter((b) => isPendingBooking(b)).length ?? 0
 	// Latched: once the host has been shown the tab it stays for the life of the page. Approving
@@ -1158,7 +1167,7 @@ export default function HostedEvents({ event, announcements = [] }: Props) {
 	 * icon would be ambiguous.
 	 */
 	const SectionEditControls = ({ section, label, title = "Edit" }: { section: EditSection; label?: string; title?: string }) => {
-		if (!canManage || editingSection === section) return null
+		if (!hostCan(section === "tickets" ? "tickets" : "details") || editingSection === section) return null
 		return (
 			<button
 				type="button"
@@ -1406,7 +1415,7 @@ export default function HostedEvents({ event, announcements = [] }: Props) {
 							{/* Pencil over the banner. `z-20` clears the media itself; the benefits chips
 							    and the Premium ribbon already own the TOP-LEFT corner of this box, so this
 							    sits top-right where nothing else does. */}
-							{canManage && (
+							{hostCan("details") && (
 								<div className="absolute top-6 right-6 z-20">
 									<SectionEditControls section="media" title="Edit banner and benefits" />
 								</div>
@@ -2050,7 +2059,7 @@ export default function HostedEvents({ event, announcements = [] }: Props) {
 								    so a host would have had nowhere to click. This strip is the anchor, and
 								    it states the current values so the pencil is worth pressing. Host only —
 								    `canManage` is already suppressed under `?preview=1`. */}
-								{canManage && !editingSection && (
+								{hostCan("details") && !editingSection && (
 									<div className="mt-5 flex items-start gap-2 rounded-lg border border-[#2a2e34] bg-[#15181C] px-3 py-2.5">
 										<div className="min-w-0 flex-1">
 											<p className="text-xs font-semibold text-white">Event options</p>
@@ -2073,7 +2082,7 @@ export default function HostedEvents({ event, announcements = [] }: Props) {
 						</div>
 					</div>
 
-					{canManage && clonedEvent?._id && !editingSection && (
+					{hostCan("guests") && clonedEvent?._id && !editingSection && (
 						<div className={`${isDatePollActive ? "" : "max-w-4xl mx-auto"} mt-8`}>
 							{/* Admin Tabs */}
 							<div className="bg-[#5656561e] border border-[#434343] rounded-2xl shadow-2xl overflow-hidden">
@@ -2140,7 +2149,7 @@ export default function HostedEvents({ event, announcements = [] }: Props) {
 					)}
 
 					<div>
-					{canManage && clonedEvent?._id && !editingSection && <GuestsList eventId={clonedEvent._id.toString()} />}
+					{hostCan("guests") && clonedEvent?._id && !editingSection && <GuestsList eventId={clonedEvent._id.toString()} />}
 
 					{/* Tickets are hidden once the event has ended, except for host/admin — and for
 					    them it collapses, since nothing is on sale any more. */}
@@ -2154,7 +2163,7 @@ export default function HostedEvents({ event, announcements = [] }: Props) {
 								// rows they just changed.
 								key={ticketsRenderKey}
 								event={shownEvent as IEvent}
-								canManage={canManage}
+								canManage={hostCan("tickets")}
 								onEditTicket={openTicketEditor}
 								onEditTickets={() => {
 									if (editingSection && !window.confirm("Discard the changes you're making to the other section?")) return
@@ -2163,7 +2172,7 @@ export default function HostedEvents({ event, announcements = [] }: Props) {
 							/>
 						)
 					)}
-					{clonedEvent && isEnded && canManage && (
+					{clonedEvent && isEnded && hostCan("tickets") && (
 						<div className={isDatePollActive ? "mt-8" : "max-w-4xl mx-auto mt-8"}>
 							{/* An ended event's tickets are still editable — prices and names get
 							    corrected after the fact, and the host shouldn't have to go to
@@ -2222,7 +2231,7 @@ export default function HostedEvents({ event, announcements = [] }: Props) {
 								eventId={clonedEvent._id.toString()}
 								eventSlug={clonedEvent.slug}
 								eventName={stripHtml(shownName)}
-								canManage={canManage}
+								canManage={hostCan("albums")}
 								largeCards={isEnded}
 							/>
 						</div>

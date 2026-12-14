@@ -22,6 +22,7 @@ export function ManageMobileSummary({
 	onBlast,
 	onShare,
 	onCheckIn,
+	showStats = true,
 }: {
 	views: number
 	ticketsSold: number
@@ -30,10 +31,13 @@ export function ManageMobileSummary({
 	/** True while the event awaits approval (or is a draft): outward-facing actions are hidden. */
 	actionsLocked: boolean
 	lockedMessage: string
-	onInvite: () => void
-	onBlast: () => void
+	/** Co-host roles: an action the viewer can't use is passed as undefined and not shown. */
+	onInvite?: () => void
+	onBlast?: () => void
 	onShare: () => void
-	onCheckIn: () => void
+	onCheckIn?: () => void
+	/** False for a co-host without "Sales & revenue". */
+	showStats?: boolean
 }) {
 	const stats = [
 		{ label: "Views", value: views, onClick: onViewsClick },
@@ -45,10 +49,11 @@ export function ManageMobileSummary({
 		{ label: "Blast", icon: MegaphoneIcon, onClick: onBlast },
 		{ label: "Share", icon: ShareIcon, onClick: onShare },
 		{ label: "Check-in", icon: QrCodeIcon, onClick: onCheckIn },
-	]
+	].filter((a): a is { label: string; icon: typeof UserPlusIcon; onClick: () => void } => !!a.onClick)
 
 	return (
 		<Box display={{ base: "block", md: "none" }} mb={3}>
+			{showStats && (
 			<SimpleGrid columns={3} spacing={2}>
 				{stats.map((s) => (
 					<Flex
@@ -75,15 +80,16 @@ export function ManageMobileSummary({
 					</Flex>
 				))}
 			</SimpleGrid>
+			)}
 
 			{actionsLocked ? (
-				<Box mt={2} px={3} py={2.5} bg="#15181C" border="1px solid #343536" borderRadius="10px">
+				<Box mt={showStats ? 2 : 0} px={3} py={2.5} bg="#15181C" border="1px solid #343536" borderRadius="10px">
 					<Text className={roboto.className} color="#9C9C9C" fontSize="13px" lineHeight="1.4">
 						{lockedMessage}
 					</Text>
 				</Box>
 			) : (
-				<SimpleGrid columns={4} spacing={2} mt={2}>
+				<SimpleGrid columns={actions.length} spacing={2} mt={showStats ? 2 : 0}>
 					{actions.map((a) => {
 						const Icon = a.icon
 						return (

@@ -1,4 +1,4 @@
-import { hostedByFilter, isEventCoHost, isEventOwner } from "@/lib/event-hosts"
+import { CO_HOST_ROLE_LABELS, coHostRoleEntry, hostedByFilter, isEventCoHost, isEventOwner } from "@/lib/event-hosts"
 import { DateTimeSVG, LocationSVG } from "@/assets/icons"
 import { LOCATION_TBA } from "@/lib/event-location"
 import { eventPath } from "@/lib/event-slug"
@@ -476,7 +476,7 @@ const ListingCard = (props: IEvent & { onEventRemoved: (id: string) => void; isE
 						{/* Stamped server-side for a non-admin who co-hosts (doesn't own) this event. */}
 						{(event as any).isCoHost && (
 							<span className="px-2 py-0.5 bg-[#1F2A3A] text-[#8EC5FF] border border-[#3B6EA8] text-xs rounded-full font-medium">
-								CO-HOST
+								CO-HOST{(event as any).coHostRoleLabel ? ` · ${(event as any).coHostRoleLabel}` : ""}
 							</span>
 						)}
 					</div>
@@ -711,6 +711,19 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 			allEventsMap.set(eventId, eventData)
 		}
 	})
+
+	// The co-host's role name for the chip ("CO-HOST · Door staff"). Roles are select:false (they
+	// hold co-host emails), so they are read here for the co-hosted events only, never serialised.
+	const coHostedIds = Array.from(allEventsMap.values()).filter((e: any) => e.isCoHost).map((e: any) => e._id)
+	if (coHostedIds.length) {
+		const withRoles = await Events.find({ _id: { $in: coHostedIds } }).select("_id coHostRoles").lean()
+		const viewerEmail = (serverSession?.user as any)?.email
+		withRoles.forEach((doc: any) => {
+			const entry = coHostRoleEntry(doc, viewerEmail)
+			const row = allEventsMap.get(String(doc._id))
+			if (row) row.coHostRoleLabel = entry ? CO_HOST_ROLE_LABELS[entry.role] : "View only"
+		})
+	}
 
 	// Canonical order: live -> future -> tbd -> past (see src/utils/eventSort.ts)
 	const allEvents = sortEvents(Array.from(allEventsMap.values()))

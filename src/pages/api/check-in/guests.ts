@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { NextApiRequest, NextApiResponse } from "next"
 import { sendResponse } from "@/lib/helpers"
 import { ResCode } from "@/lib/responseCodes"
@@ -37,8 +37,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		}
 
 		if (!isAdmin) {
-			const event = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }, { ownerId: 1, coHostIds: 1 }).lean()
-			if (!event || !isEventHost(event, userId)) {
+			const event = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }, { ownerId: 1, coHostIds: 1, coHostRoles: 1 }).lean()
+			if (!event || !canHost(event, (session as any)?.user, "checkIn")) {
 				return sendResponse(res, null, "Access denied. You can only view guests for your own events.", false, ResCode.FORBIDDEN)
 			}
 		}

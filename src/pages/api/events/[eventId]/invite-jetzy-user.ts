@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -40,13 +40,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 	// on event state, not on the caller's role.
 	const event = await Events.findOne(
 		{ _id: new Types.ObjectId(eventId), isDeleted: false },
-		{ ownerId: 1, coHostIds: 1, privacy: 1, adminApprovalStatus: 1 },
+		{ ownerId: 1, coHostIds: 1, coHostRoles: 1, privacy: 1, adminApprovalStatus: 1 },
 	).lean()
 	if (!event) {
 		return sendResponse(res, null, "Event not found.", false, ResCode.NOT_FOUND)
 	}
 
-	if (!isAdmin && !isEventHost(event, sessionUserId)) {
+	if (!isAdmin && !canHost(event, (session as any)?.user, "messaging")) {
 		return sendResponse(res, null, "Access denied.", false, ResCode.FORBIDDEN)
 	}
 

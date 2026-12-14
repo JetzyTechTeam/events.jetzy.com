@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { hostPermissions as resolveHostPermissions, isEventCoHost, isEventHost, type HostPermission } from "@/lib/event-hosts"
 import { Events } from "@/models/events"
 import { IEvent } from "@/models/events/types"
 import { GetServerSideProps } from "next"
@@ -30,8 +30,10 @@ type Props = {
 	marketingLink?: LandingMarketingLink | null
 	/** Admin banners for this page (`/console/admin/announcements`), shown as slides. Absent = none live. */
 	announcements?: PublicAnnouncement[]
+	/** A co-host's role modules (absent for everyone else — owner and admin are "all" by default). */
+	hostPermissions?: HostPermission[]
 }
-export default function EventDetailPage({ event, pendingApproval, marketingLink, announcements }: Props) {
+export default function EventDetailPage({ event, pendingApproval, marketingLink, announcements, hostPermissions }: Props) {
 	const { trackEventInteraction } = useAnalytics()
 	const router = useRouter()
 
@@ -225,7 +227,7 @@ export default function EventDetailPage({ event, pendingApproval, marketingLink,
 				<meta name="twitter:image" content={metaImage} />
 			</Head>
 			<ErrorBoundary>
-				<HostedEvents event={data} announcements={announcements || []} />
+				<HostedEvents event={data} announcements={announcements || []} hostPermissions={hostPermissions ?? "all"} />
 			</ErrorBoundary>
 		</>
 	)
@@ -404,9 +406,22 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 		const { liveAnnouncementsForEvent } = await import("@/lib/event-announcements-server")
 		const announcements = await liveAnnouncementsForEvent(String(event._id))
 
+		// Co-host roles never ride on the event JSON (`coHostRoles` is select:false). Only a viewer
+		// who IS a co-host costs a lookup; they get their module list, which the page's host tools read.
+		let hostPermissions: HostPermission[] | null = null
+		const coHostSession = await getServerSession(context.req, context.res, authOptions).catch(() => null)
+		const viewerId = (coHostSession?.user as any)?._id?.toString()
+		const viewerRole = (coHostSession?.user as any)?.role
+		if (viewerId && viewerRole !== "admin" && viewerRole !== "super admin" && isEventCoHost(event, viewerId) && !isEventHost({ ownerId: (event as any).ownerId }, viewerId)) {
+			const withRoles = await Events.findById(event._id).select("ownerId coHostIds coHostRoles").lean()
+			const resolved = resolveHostPermissions(withRoles as any, coHostSession?.user as any)
+			hostPermissions = resolved === "all" ? null : resolved ?? []
+		}
+
 		return {
 			props: {
 				event: eventData,
+				...(hostPermissions ? { hostPermissions } : {}),
 				...(marketingLink ? { marketingLink } : {}),
 				...(announcements.length > 0 ? { announcements } : {}),
 			},

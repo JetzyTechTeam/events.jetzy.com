@@ -138,6 +138,7 @@ export interface IEvent extends IBaseModelProps {
 	ownerId?: any;
 	coHostIds?: any[];
 	coHostEmails?: string[];
+	coHostRoles?: { email: string; role: string; permissions?: string[] }[];
 	host?: {
 		name?: string;
 		email?: string;

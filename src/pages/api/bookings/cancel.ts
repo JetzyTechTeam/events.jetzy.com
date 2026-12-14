@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { NextApiRequest, NextApiResponse } from "next"
 import { bookingUnitPrice } from "@/lib/ticket-bid"
 import { removeBookingFromEventChat } from "@/lib/event-chat-members"
@@ -13,7 +13,7 @@ import { BookingStatus } from "@/models/events/types"
 import { getServerSession } from "next-auth"
 import { authOptions } from "../auth/[...nextauth]"
 import { sendBookingCancellation, sendHostCancellationNotice } from "@/lib/send-grid"
-import { sessionIsAdmin, sessionOwnsBooking, sessionUserId } from "@/lib/booking-identity"
+import { sessionIsAdmin, sessionOwnsBooking } from "@/lib/booking-identity"
 import { bookingMoneyAmount, bookingMoneyState, canGuestCancel } from "@/lib/booking-cancellation"
 import { isCancelledBooking } from "@/lib/booking-status"
 import { bookingMemberships } from "@/lib/booking-memberships"
@@ -40,7 +40,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			return sendResponse(res, null, "Booking not found", false, ResCode.NOT_FOUND)
 		}
 
-		const event = await Events.findById(booking.eventId).lean<any>()
+		const event = await Events.findById(booking.eventId).select("+coHostRoles").lean<any>()
 
 		// Ownership:
 		// - session present  → admin, the event's host, or the person who booked
@@ -48,7 +48,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		//                      confirmation email, used by guests who never made an account)
 		const session = await getServerSession(req, res, authOptions)
 		const isAdmin = sessionIsAdmin(session)
-		const isHost = !!session && isEventHost(event, sessionUserId(session))
+		// A co-host cancels as host only with "Guests & bookings" (canHost: owner/admin always).
+		const isHost = !!session && canHost(event, (session as any)?.user, ["guests", "approvals"])
 		const isBooker = sessionOwnsBooking(session, booking as any)
 
 		if (session && !isAdmin && !isHost && !isBooker) {

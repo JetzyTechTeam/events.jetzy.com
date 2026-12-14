@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { Bookings } from '@/models/events/bookings'
 import { Events } from '@/models/events'
 import { ensureDbConnected } from '@/configs/database'
@@ -39,11 +39,11 @@ export default async function handler(
     const role = (session?.user as any)?.role
     const isAdmin = role === 'admin' || role === 'super admin'
 
-    const event = await Events.findById(eventId).select('_id ownerId coHostIds')
+    const event = await Events.findById(eventId).select('_id ownerId coHostIds coHostRoles')
     if (!event) {
       return res.status(404).json({ message: 'Event not found' })
     }
-    if (!isAdmin && !isEventHost(event, userId)) {
+    if (!isAdmin && !canHost(event, (session as any)?.user, ["guests", "approvals", "questions", "sales", "details", "tickets"])) {
       return res.status(403).json({ message: 'Not authorized to view bookings for this event' })
     }
 

@@ -11,6 +11,7 @@ import {
 	LinkIcon,
 	UserPlusIcon,
 } from "@heroicons/react/24/outline"
+import type { HostPermission } from "@/lib/event-hosts"
 
 export type ManageSectionKey =
 	| "overview"
@@ -41,7 +42,22 @@ export interface ManageSection {
  * Requests by one. That is why indices are assigned here, by position, and never written down
  * anywhere else — look one up with `manageSectionIndex`.
  */
-export function buildManageSections(hasApprovalTickets: boolean): ManageSection[] {
+/**
+ * The co-host role module each section needs (`src/lib/event-hosts.ts`). Overview and Co-hosts
+ * are always shown — Overview turns read-only without "details".
+ */
+export const SECTION_PERMISSION: Partial<Record<ManageSectionKey, HostPermission>> = {
+	guests: "guests",
+	referralCodes: "promotion",
+	marketingLinks: "promotion",
+	customQuestions: "questions",
+	responses: "questions",
+	blasts: "messaging",
+	approvals: "approvals",
+	photoRequests: "albums",
+}
+
+export function buildManageSections(hasApprovalTickets: boolean, canSee: (key: ManageSectionKey) => boolean = () => true): ManageSection[] {
 	const ordered: Array<Omit<ManageSection, "index"> | null> = [
 		{ key: "overview", label: "Overview", icon: PencilSquareIcon },
 		{ key: "guests", label: "Guests", icon: UsersIcon },
@@ -56,7 +72,7 @@ export function buildManageSections(hasApprovalTickets: boolean): ManageSection[
 		{ key: "coHosts", label: "Co-hosts", icon: UserPlusIcon },
 	]
 	return ordered
-		.filter((s): s is Omit<ManageSection, "index"> => s !== null)
+		.filter((s): s is Omit<ManageSection, "index"> => s !== null && canSee(s.key))
 		.map((s, index) => ({ ...s, index }))
 }
 

@@ -4485,6 +4485,8 @@ export const sendCoHostAdded = async ({
 	email,
 	firstName,
 	hasAccount = true,
+	roleLabel,
+	abilities,
 	addedByName,
 	event,
 }: {
@@ -4492,6 +4494,9 @@ export const sendCoHostAdded = async ({
 	firstName?: string
 	/** false = no Jetzy account with this email yet: the email invites them to sign up. */
 	hasAccount?: boolean
+	/** The co-host role ("Door staff") and the modules it covers, from src/lib/event-hosts.ts. */
+	roleLabel?: string
+	abilities?: string[]
 	addedByName?: string
 	event: { _id: any; name: string }
 }) => {
@@ -4516,6 +4521,9 @@ export const sendCoHostAdded = async ({
 		? "Sign in with this email address."
 		: "You don't have a Jetzy account yet: sign up with this email address and the event will be waiting for you."
 	const buttonLabel = hasAccount ? "Manage the event" : "Sign up and manage"
+	const accessLine = abilities?.length
+		? `${roleLabel ? `Your role: ${roleLabel}. ` : ""}You can: ${abilities.join(", ")}.`
+		: "Co-hosts can edit the event, manage tickets and guests, approve bookings, check people in and send blasts."
 
 	try {
 		await sendMail({
@@ -4531,7 +4539,7 @@ export const sendCoHostAdded = async ({
           </p>
           <div style="background-color: #FFF4E8; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #F79432;">
             <p style="color: #5A3200; margin: 0; line-height: 1.6;">
-              Co-hosts can edit the event, manage tickets and guests, approve bookings, check people in and send blasts. ${esc(signInLine)}
+              ${esc(accessLine)} ${esc(signInLine)}
             </p>
           </div>
           <p style="text-align: center; margin: 25px 0;">
@@ -4540,7 +4548,7 @@ export const sendCoHostAdded = async ({
           <p style="color: #666; font-size: 13px; line-height: 1.6; text-align: center; word-break: break-all;">${esc(manageUrl)}</p>
         </div>
       `),
-			text: `Hi ${name},\n\n${intro} as a co-host of "${eventName}" on Jetzy.\n\nCo-hosts can edit the event, manage tickets and guests, approve bookings, check people in and send blasts. ${signInLine}\n${manageUrl}\n\n— Team Jetzy`,
+			text: `Hi ${name},\n\n${intro} as a co-host of "${eventName}" on Jetzy.\n\n${accessLine} ${signInLine}\n${manageUrl}\n\n— Team Jetzy`,
 		})
 	} catch (error) {
 		console.error("Failed to send co-host email:", error)

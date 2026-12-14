@@ -177,8 +177,11 @@ admin`.
 `canManageEvent` in `src/lib/event-hosts.ts`. An event with no `ownerId` (created before ownership
 existed) and no co-hosts is manageable by **admins only**.
 
-A co-host has every host right in the table below. Only the **owner or an admin** may delete the
-event or add/remove co-hosts (a co-host may remove themselves).
+A co-host has the host rights in the table below **that their ROLE includes** (2026-12-14):
+approving / rejecting / editing requests needs the **Approvals** module; cancelling, deleting or
+editing a booking and the waiting list need **Guests & bookings**; check-in needs **Check-in**.
+The owner and admins always have all of them. Only the **owner or an admin** may delete the event,
+add/remove co-hosts or change their roles (a co-host may remove themselves).
 
 **Guest / booker** is whoever the booking belongs to: `booking.bookerUserId === user._id`, **or**
 `booking.customerEmail` equals the user's email case-insensitively. (`src/lib/booking-identity.ts`)

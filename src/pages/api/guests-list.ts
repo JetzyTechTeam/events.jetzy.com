@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { Events } from "@/models/events";
 import { ensureDbConnected } from "@/configs/database";
 import { getServerSession } from "next-auth";
@@ -35,9 +35,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		const userRole = (session?.user as any)?.role;
 		const isAdmin = userRole === "admin" || userRole === "super admin";
 
-		const event = await Events.findById(eventId).select("ownerId coHostIds").lean();
+		const event = await Events.findById(eventId).select("ownerId coHostIds coHostRoles").lean();
 		if (!event) return res.status(404).json({ message: "Event not found" });
-		if (!isAdmin && !isEventHost(event, userId)) {
+		if (!isAdmin && !canHost(event, (session as any)?.user, ["guests", "messaging"])) {
 			return res.status(403).json({ message: "Not authorized" });
 		}
 

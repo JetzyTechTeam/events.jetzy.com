@@ -1,5 +1,5 @@
 // Next.js API route support: https://nextjs.org/docs/api-routes/introduction
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { generateRandomId, sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -43,14 +43,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
 		// Find the source event. `$ne: true` and never `isDeleted: false` — rows written to this
 		// shared collection by the mobile app may carry no such field at all.
-		const source = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: { $ne: true } })
+		const source = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: { $ne: true } }).select("+coHostRoles")
 		if (!source) return sendResponse(res, null, "Event not found", false, ResCode.NOT_FOUND)
 
 		// Ownership check — admin can clone any event, user can only clone their own
 		const userRole = (session.user as any)?.role
 		const isAdmin = userRole === "admin" || userRole === "super admin"
 		const userId = (session.user as any)?._id?.toString()
-		if (!isAdmin && !isEventHost(source, userId)) {
+		if (!isAdmin && !canHost(source, (session as any)?.user, "details")) {
 			return sendResponse(res, null, "Forbidden. You can only clone your own events.", false, ResCode.FORBIDDEN)
 		}
 

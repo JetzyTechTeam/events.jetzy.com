@@ -3,6 +3,10 @@ import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/pages/api/auth/[...nextauth]"
+import { Types } from "mongoose"
+import { ensureDbConnected } from "@/configs/database"
+import { Events } from "@/models/events"
+import { canHost, HOST_FIELDS } from "@/lib/event-hosts"
 import { isJetzyApiFailure, JETZY_NO_TOKEN_MESSAGE, jetzyApiErrorMessage, readJsonSafely } from "@/lib/jetzy-api-error"
 
 const JETZY_API = (process.env.NEXT_PUBLIC_JETZY_API_URL || "https://test.jetzy.com/api").replace(/\/$/, "")
@@ -29,6 +33,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 	}
 
 	const { eventId, query = "", page = "1", perPage = "20" } = req.query as Record<string, string>
+
+	// Inviting (Invites & blasts) and album tagging (Albums) are the two callers. The backend
+	// only knows the owner, so this is where co-host roles are enforced.
+	if (!eventId || !Types.ObjectId.isValid(eventId)) {
+		return sendResponse(res, null, "Invalid event id.", false, ResCode.BAD_REQUEST)
+	}
+	await ensureDbConnected()
+	const event = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }).select(HOST_FIELDS).lean()
+	if (!event) return sendResponse(res, null, "Event not found.", false, ResCode.NOT_FOUND)
+	if (!canHost(event, (session as any)?.user, ["messaging", "albums"])) {
+		return sendResponse(res, null, "You don't have access to invite guests for this event.", false, ResCode.FORBIDDEN)
+	}
 
 	const params = new URLSearchParams({ perPage, page })
 	if (query) params.set("query", query)

@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { GetServerSideProps } from "next";
 import ConsoleLayout from "@/components/layout/ConsoleLayout";
 import BookingTableComponent from "@/components/bookings/BookingEventsDetailsTable";
@@ -184,7 +184,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (ctx) => {
     name: 1,
     startsOn: 1,
     endsOn: 1,
-    ownerId: 1, coHostIds: 1,
+    ownerId: 1, coHostIds: 1, coHostRoles: 1,
     requireApproval: 1,
     tickets: 1,
     questions: 1,
@@ -193,7 +193,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (ctx) => {
   if (!eventDoc) return { notFound: true };
 
   // Ownership check — non-admin can only view bookings for their own events
-  if (!isAdmin && !isEventHost(eventDoc, userId)) {
+  if (!isAdmin && !canHost(eventDoc, (serverSession as any)?.user, ["guests", "approvals"])) {
     return { redirect: { destination: '/console/bookings', permanent: false } }
   }
 
@@ -344,7 +344,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (ctx) => {
 
   // Tickets and questions hold ObjectIds and Dates; round-trip them through JSON so Next
   // accepts them as props.
-  const { ownerId: _ownerId, coHostIds: _coHostIds, tickets: rawTickets, questions: rawQuestions, ...eventForProps } = eventDoc as any
+  const { ownerId: _ownerId, coHostIds: _coHostIds, coHostRoles: _coHostRoles, tickets: rawTickets, questions: rawQuestions, ...eventForProps } = eventDoc as any
 
   return {
     props: {

@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -34,12 +34,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
 
         // `+draftRevision` for the carry-forward below — the field is `select: false`.
-        const event = await Events.findById(eventId).select("+draftRevision")
+        const event = await Events.findById(eventId).select("+draftRevision +coHostRoles")
         if (!event) {
             return sendResponse(res, null, "Event not found.", false, ResCode.NOT_FOUND)
         }
 
-        if (!isAdmin && !isEventHost(event, userId)) {
+        if (!isAdmin && !canHost(event, (session as any)?.user, "messaging")) {
             return sendResponse(res, null, "Access denied. You can only send emails for your own events.", false, ResCode.FORBIDDEN)
         }
 

@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { NextApiRequest, NextApiResponse } from "next"
 import { syncBookingToEventChat } from "@/lib/event-chat-members"
 import { WaitingList } from "@/models/waitingList"
@@ -43,13 +43,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		}
 
 		// Get the event details
-		const event = await Events.findById(waitingListEntry.eventId)
+		const event = await Events.findById(waitingListEntry.eventId).select("+coHostRoles")
 		if (!event) {
 			return sendResponse(res, null, "Event not found", false, ResCode.NOT_FOUND)
 		}
 
 		// Ownership: admin OR owner of the event
-		if (!isAdmin && !isEventHost(event, userId)) {
+		if (!isAdmin && !canHost(event, (session as any)?.user, "guests")) {
 			return sendResponse(res, null, "Not authorized", false, ResCode.FORBIDDEN)
 		}
 

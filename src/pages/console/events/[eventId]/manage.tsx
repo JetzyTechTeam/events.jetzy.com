@@ -1,5 +1,5 @@
 "use client"
-import { canEditCoHosts, isEventHost } from "@/lib/event-hosts"
+import { canEditCoHosts, hasHostPermission, hostPermissions, isEventHost, type HostPermission } from "@/lib/event-hosts"
 import { stripHtml } from "@/utils/text";
 import { ticketBidFields } from "@/lib/ticket-bid"
 import { liveQuestionTicketIds, questionAppliesToAllTickets, questionAppliesToSelection } from "@/lib/question-ticket-scope"
@@ -137,7 +137,7 @@ import { eventPath, eventUrl, eventAlbumPath, eventAlbumUrl } from "@/lib/event-
 import { previewPath } from "@/lib/event-preview"
 import { ApprovalRequests } from "@/components/console/ApprovalRequests"
 import { AlbumPhotoRequests, albumPhotoRequestsQueryKey, fetchAlbumPhotoRequests } from "@/components/console/AlbumPhotoRequests"
-import { buildManageSections, manageSectionIndex } from "@/components/console/manage/manageSections"
+import { buildManageSections, manageSectionIndex, SECTION_PERMISSION } from "@/components/console/manage/manageSections"
 import { ManageSectionSwitcher } from "@/components/console/manage/ManageSectionSwitcher"
 import { MobileSection } from "@/components/console/manage/MobileSection"
 import CoHostsPanel from "@/components/console/manage/CoHostsPanel"
@@ -351,8 +351,19 @@ function ManageAccessDenied({ eventName }: { eventName?: string }) {
 	)
 }
 
-function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 0, canDeleteEvent: canDeleteEventProp }: any) {
+function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 0, canDeleteEvent: canDeleteEventProp, hostPermissions: hostPermissionsProp }: any) {
 	const event = React.useMemo(() => JSON.parse(eventProp), [eventProp])
+
+	// Co-host roles: "all" for admin / owner, else the co-host's modules. Absent (old cached
+	// props) = all — the APIs still decide. Hidden tabs, read-only Overview and gated actions
+	// all read `can`; it is only the UI, every route checks `canHost` itself.
+	const granted: "all" | HostPermission[] = hostPermissionsProp ?? "all"
+	const can = React.useCallback((perm: HostPermission) => hasHostPermission(granted, perm), [granted])
+	const canEditDetails = can("details")
+	const canEditTickets = can("tickets")
+	// Who may press Update Event: details saves the whole form; tickets-only saves just the tickets.
+	const canSaveOverview = canEditDetails || canEditTickets
+	const canSeeGuestData = (["guests", "approvals", "questions", "sales", "details", "tickets"] as HostPermission[]).some(can)
 
 	// A PUBLISHED event with an autosaved shadow draft ("draft 2"): seed the form from
 	// the pending edits instead of the live fields, and offer to Discard back to live.
@@ -424,7 +435,11 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 	// two can't disagree about which index opens which panel. Every jump to a tab looks its
 	// index up by KEY — Approvals is conditional and tabs get inserted, so a written-down number
 	// silently opens the wrong panel.
-	const manageSections = React.useMemo(() => buildManageSections(hasApprovalTickets), [hasApprovalTickets])
+	const manageSections = React.useMemo(
+		() => buildManageSections(hasApprovalTickets, (key) => !SECTION_PERMISSION[key] || can(SECTION_PERMISSION[key]!)),
+		[hasApprovalTickets, can],
+	)
+	const showSection = (key: keyof typeof SECTION_PERMISSION) => manageSectionIndex(manageSections, key) >= 0
 	const approvalsTabIndex = manageSectionIndex(manageSections, "approvals")
 	const photoRequestsTabIndex = manageSectionIndex(manageSections, "photoRequests")
 	const blastsTabIndex = manageSectionIndex(manageSections, "blasts")
@@ -436,10 +451,11 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 		if (router.query.tab === "approvals" && approvalsTabIndex >= 0) {
 			setTabIndex(approvalsTabIndex)
 		}
-		if (router.query.tab === "photo-requests") {
+		// A tab this co-host's role hides has no index (-1) — stay on Overview.
+		if (router.query.tab === "photo-requests" && photoRequestsTabIndex >= 0) {
 			setTabIndex(photoRequestsTabIndex)
 		}
-		if (router.query.tab === "marketing-links") {
+		if (router.query.tab === "marketing-links" && marketingLinksTabIndex >= 0) {
 			setTabIndex(marketingLinksTabIndex)
 		}
 		if (router.query.tab === "co-hosts") {
@@ -453,6 +469,8 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 			const res = await axios.get("/api/analytics/events", { params: { eventId: event._id, groupBy: "day" } })
 			return res.data.data
 		},
+		// Views / tickets sold / attendees are "Sales & revenue".
+		enabled: can("sales"),
 	})
 
 	const { data: eventBookings = [] } = useQuery({
@@ -461,6 +479,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 			const res = await axios.post("/api/get-bookings", { eventId: event._id })
 			return res.data || []
 		},
+		enabled: canSeeGuestData,
 	})
 
 	// Same cache entry the Photo Requests tab reads (its panel is mounted with the page), so the
@@ -796,6 +815,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 			isUploading ||
 			isUploadingVideo ||
 			(isPublished &&
+				canEditDetails &&
 				!autosaveLockedRef.current &&
 				(hasPendingDraft || autosaveState.status === "unsaved" || autosaveState.status === "saving")),
 	)
@@ -883,6 +903,24 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 	}
 
 	const onSubmit = async (values: CreateEventFormData) => {
+		// Co-host with "Tickets & pricing" but not "Edit event details": only the tickets are
+		// saved, through the inline tickets route (update.ts refuses this co-host, and would keep
+		// the stored tickets anyway). Nothing else on the form is theirs to change.
+		if (!canEditDetails) {
+			if (!canEditTickets) return
+			setIsSubmitting(true)
+			try {
+				await axios.patch(`/api/events/${event._id}/tickets`, { tickets: values.tickets })
+				toast({ title: "Tickets saved", status: "success", duration: 3000, isClosable: true })
+				router.replace(router.asPath)
+			} catch (err: any) {
+				toast({ title: "Couldn't save the tickets", description: err?.response?.data?.message || "Please try again.", status: "error", duration: 6000, isClosable: true })
+			} finally {
+				setIsSubmitting(false)
+			}
+			return
+		}
+
 		// Where to land after a successful save. Set only by the leave dialog, so a host who
 		// published from there reaches the page they were actually heading for instead of
 		// being dropped on My Events. Read once and cleared, so a later ordinary save from
@@ -1307,9 +1345,11 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 											View Analytics
 										</MenuItem>
 									)}
-									<MenuItem bg="transparent" h="44px" _hover={{ bg: "#333" }} _focus={{ bg: "#333" }} isDisabled={isCloning} onClick={handleCloneEvent}>
-										{isCloning ? "Cloning…" : "Clone Event"}
-									</MenuItem>
+									{canEditDetails && (
+										<MenuItem bg="transparent" h="44px" _hover={{ bg: "#333" }} _focus={{ bg: "#333" }} isDisabled={isCloning} onClick={handleCloneEvent}>
+											{isCloning ? "Cloning…" : "Clone Event"}
+										</MenuItem>
+									)}
 									{canDeleteEvent && (
 										<MenuItem bg="transparent" h="44px" color="#EC5E5E" _hover={{ bg: "#3A2222" }} _focus={{ bg: "#3A2222" }} onClick={onDeleteOpen}>
 											Delete Event
@@ -1414,14 +1454,16 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 								Preview
 							</Button>
 						</Tooltip>
+						{canSaveOverview && (
 						<Button size={{ base: "sm", md: "md" }} flex={{ base: "1 1 0", md: "0 0 auto" }} minW={0} bg="#F79432" color="black" _hover={{ bg: "#E68422" }} _active={{ bg: "#E68422" }} fontWeight="bold" isLoading={isSubmitting} onClick={() => formikRef.current?.submitForm()}>
 							{tabIndex === 0 && isFormDirty && (
 								<Box as="span" w="8px" h="8px" borderRadius="full" bg="#0B0B0B" mr="2" flexShrink={0} />
 							)}
 							{/* Same rule as the leave dialog: with Status switched to Draft this button
 							    takes the event off the public listing, so it must not say "Update". */}
-							{willUnpublish ? "Unpublish" : "Update Event"}
+							{!canEditDetails ? "Save tickets" : willUnpublish ? "Unpublish" : "Update Event"}
 						</Button>
+						)}
 						{/* Analytics, Clone and Delete are occasional, and Delete is destructive — none
 						    of them belong beside the button the host presses every few minutes. */}
 						<Menu placement="bottom-end">
@@ -1442,9 +1484,11 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 										View Analytics
 									</MenuItem>
 								)}
-								<MenuItem bg="transparent" _hover={{ bg: "#333" }} _focus={{ bg: "#333" }} isDisabled={isCloning} onClick={handleCloneEvent}>
-									{isCloning ? "Cloning…" : "Clone Event"}
-								</MenuItem>
+								{canEditDetails && (
+									<MenuItem bg="transparent" _hover={{ bg: "#333" }} _focus={{ bg: "#333" }} isDisabled={isCloning} onClick={handleCloneEvent}>
+										{isCloning ? "Cloning…" : "Clone Event"}
+									</MenuItem>
+								)}
 								{canDeleteEvent && (
 									<MenuItem bg="transparent" color="#EC5E5E" _hover={{ bg: "#3A2222" }} _focus={{ bg: "#3A2222" }} onClick={onDeleteOpen}>
 										Delete Event
@@ -1523,7 +1567,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 									<Form>
 										<FormDirtyWatcher dirty={dirty} status={values.status} onChange={setIsFormDirty} onStatusChange={setFormStatus} />
 										<AutosaveManager
-											enabled={tabIndex === 0 && !autosaveLocked}
+											enabled={tabIndex === 0 && !autosaveLocked && canEditDetails}
 											mediaVersion={mediaVersion}
 											mediaDirty={mediaDirty}
 											canSave={(v) => !!v.name?.trim()}
@@ -1565,6 +1609,18 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 												</Button>
 											</Flex>
 										)}
+										{!canEditDetails && (
+											<Box mb={3} px={4} py={3} bg="#15181C" border="1px solid #343536" borderLeft="4px solid #F79432" borderRadius="10px">
+												<Text color="white" fontWeight={600} fontSize="14px">
+													{canEditTickets ? "You can edit this event's tickets" : "View only"}
+												</Text>
+												<Text className={roboto.className} color="#9C9C9C" fontSize="13px" lineHeight="1.4" mt={1}>
+													{canEditTickets
+														? "Your co-host role covers tickets and pricing. Changes to anything else on this page won't be saved — press Save tickets when you're done."
+														: "Your co-host role doesn't include editing event details. The owner can change your access in Co-hosts."}
+												</Text>
+											</Box>
+										)}
 										{/* Phone only: stats + quick actions, which on desktop sit in the sidebar
 										    beside the form — on a phone that sidebar lands below the whole form. */}
 										<ManageMobileSummary
@@ -1576,10 +1632,11 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 											lockedMessage={event.status === "draft"
 												? "Quick actions unlock once you publish this event and it's approved. You'll be able to invite guests, send blasts and open the check-in portal then."
 												: "Quick actions unlock once your event is approved. You'll be able to invite guests, send blasts and open the check-in portal then."}
-											onInvite={() => setInviteGuestsModal(true)}
-											onBlast={() => setTabIndex(blastsTabIndex)}
+											onInvite={can("messaging") ? () => setInviteGuestsModal(true) : undefined}
+											onBlast={can("messaging") ? () => setTabIndex(blastsTabIndex) : undefined}
 											onShare={() => setShareModal(true)}
-											onCheckIn={() => router.push(`/console/events/${event._id}/check-in`)}
+											onCheckIn={can("checkIn") ? () => router.push(`/console/events/${event._id}/check-in`) : undefined}
+											showStats={can("sales")}
 										/>
 										{/* Below `md` both columns and the two multi-group cards are
 										    `display: contents`, so every MobileSection becomes a direct child of
@@ -2196,23 +2253,30 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 												<Box display={{ base: "none", md: "block" }} bg="#15181C" border="1px solid #343536" borderRadius="10px" p={{ base: 4, md: 6 }} sx={{ ...iconBrighten, "& svg": { width: "20px", height: "20px" } }}>
 													<Heading size="md" color="white" mb={4}>Quick Actions</Heading>
 													<Flex direction="column" gap={3}>
+														{can("messaging") && (
 														<Flex as="button" type="button" align="center" gap={2} border="1px solid #FFFFFF29" borderRadius="10px" p={4} _hover={{ bg: "#FFFFFF0A" }} onClick={() => setInviteGuestsModal(true)}>
 															<UserPlusSVG /><Text className={roboto.className} color="white" fontWeight={500} fontSize="16px">Invite Guests</Text>
 														</Flex>
+														)}
+														{can("messaging") && (
 														<Flex as="button" type="button" align="center" gap={2} border="1px solid #FFFFFF29" borderRadius="10px" p={4} _hover={{ bg: "#FFFFFF0A" }} onClick={() => setTabIndex(blastsTabIndex)}>
 															<MessageSVG /><Text className={roboto.className} color="white" fontWeight={500} fontSize="16px">Send a Blast</Text>
 														</Flex>
+														)}
 														<Flex as="button" type="button" align="center" gap={2} border="1px solid #FFFFFF29" borderRadius="10px" p={4} _hover={{ bg: "#FFFFFF0A" }} onClick={() => setShareModal(true)}>
 															<ShareIcon className="w-5 h-5" /><Text className={roboto.className} color="white" fontWeight={500} fontSize="16px">Share Event</Text>
 														</Flex>
+														{can("checkIn") && (
 														<Flex as="button" type="button" align="center" gap={2} border="1px solid #FFFFFF29" borderRadius="10px" p={4} _hover={{ bg: "#FFFFFF0A" }} onClick={() => router.push(`/console/events/${event._id}/check-in`)}>
 															<TicketSVG /><Text className={roboto.className} color="white" fontWeight={500} fontSize="16px">Check In Portal</Text>
 														</Flex>
+														)}
 													</Flex>
 												</Box>
 												)}
 
-												{/* ---- Event Stats ---- */}
+												{/* ---- Event Stats ---- ("Sales & revenue" for a co-host) */}
+												{can("sales") && (
 												<Box display={{ base: "none", md: "block" }} bg="#15181C" border="1px solid #343536" borderRadius="10px" p={{ base: 4, md: 6 }} sx={{ ...iconBrighten, "& svg": { width: "22px", height: "22px" } }}>
 													<Heading size="md" color="white" mb={4}>Event Stats</Heading>
 													<Flex direction="column">
@@ -2241,6 +2305,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 														</Flex>
 													</Flex>
 												</Box>
+												)}
 											</Flex>
 										</Flex>
 
@@ -2314,55 +2379,69 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 								)}
 							</Formik>
 						</TabPanel>
-						<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
-							{/* Guests list content goes here */}
-							<div className="md:bg-[#181818] rounded-xl p-0 md:p-3 flex flex-col gap-y-3">
-								<GuestsList eventId={event._id} event={event} />
-							</div>
-						</TabPanel>
-						<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
-							<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
-								{/* Performance lives behind the row's Analytics button, not under the table:
-								    the tab's job is managing codes, and a permanent report below it pushed
-								    that work off the screen. */}
-								<ReferralCodesManager
-									eventId={event._id}
-									tickets={(event.tickets || []).map((t: any) => ({ _id: String(t._id), name: stripHtml(t.name || ""), price: Number(t.price) || 0 }))}
-								/>
-							</div>
-						</TabPanel>
-						<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
-							<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
-								<MarketingLinksManager eventId={String(event._id)} eventSlug={event.slug || String(event._id)} />
-							</div>
-						</TabPanel>
-						<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
-							<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
-								<CustomQuestionsManager event={event} />
-							</div>
-						</TabPanel>
-						<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
-							<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
-								<ResponsesList eventId={event._id} event={event} />
-							</div>
-						</TabPanel>
-						<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
-							<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
-								<BlastsManager event={event} onOpenAdvanced={() => setSendBlastModal(true)} />
-							</div>
-						</TabPanel>
-						{hasApprovalTickets && (
+						{showSection("guests") && (
+							<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
+								{/* Guests list content goes here */}
+								<div className="md:bg-[#181818] rounded-xl p-0 md:p-3 flex flex-col gap-y-3">
+									<GuestsList eventId={event._id} event={event} />
+								</div>
+							</TabPanel>
+						)}
+						{showSection("referralCodes") && (
+							<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
+								<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
+									{/* Performance lives behind the row's Analytics button, not under the table:
+									    the tab's job is managing codes, and a permanent report below it pushed
+									    that work off the screen. */}
+									<ReferralCodesManager
+										eventId={event._id}
+										tickets={(event.tickets || []).map((t: any) => ({ _id: String(t._id), name: stripHtml(t.name || ""), price: Number(t.price) || 0 }))}
+									/>
+								</div>
+							</TabPanel>
+						)}
+						{showSection("marketingLinks") && (
+							<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
+								<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
+									<MarketingLinksManager eventId={String(event._id)} eventSlug={event.slug || String(event._id)} />
+								</div>
+							</TabPanel>
+						)}
+						{showSection("customQuestions") && (
+							<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
+								<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
+									<CustomQuestionsManager event={event} />
+								</div>
+							</TabPanel>
+						)}
+						{showSection("responses") && (
+							<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
+								<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
+									<ResponsesList eventId={event._id} event={event} />
+								</div>
+							</TabPanel>
+						)}
+						{showSection("blasts") && (
+							<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
+								<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
+									<BlastsManager event={event} onOpenAdvanced={() => setSendBlastModal(true)} />
+								</div>
+							</TabPanel>
+						)}
+						{showSection("approvals") && (
 							<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
 								<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
 									<ApprovalRequests eventId={event._id} event={event} />
 								</div>
 							</TabPanel>
 						)}
-						<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
-							<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
-								<AlbumPhotoRequests eventId={event._id} eventName={event.name} />
-							</div>
-						</TabPanel>
+						{showSection("photoRequests") && (
+							<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
+								<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
+									<AlbumPhotoRequests eventId={event._id} eventName={event.name} />
+								</div>
+							</TabPanel>
+						)}
 						<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
 							<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
 								<CoHostsPanel eventId={String(event._id)} />
@@ -2373,11 +2452,11 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 
 				{/* Phone save bar. Overview only — it is the only tab the form lives on; the other
 				    tabs save their own rows, and Preview is in the header's ⋯ menu there. */}
-				{tabIndex === 0 && (
+				{tabIndex === 0 && canSaveOverview && (
 					<ManageMobileActionBar
 						onPreview={() => window.open(previewPath(event.slug || String(event._id)), "_blank", "noopener")}
 						onSave={() => formikRef.current?.submitForm()}
-						saveLabel={willUnpublish ? "Unpublish" : "Update Event"}
+						saveLabel={!canEditDetails ? "Save tickets" : willUnpublish ? "Unpublish" : "Update Event"}
 						isSaving={isSubmitting}
 						isDirty={isFormDirty}
 					/>
@@ -5092,7 +5171,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 
 	// `draftRevision` is select:false (kept private); opt in here since the manage page
 	// (owner/admin gated below) is the only place that renders the autosaved shadow draft.
-	const event = await Events.findOne({ _id: eventId, isDeleted: false }).select("+draftRevision")
+	const event = await Events.findOne({ _id: eventId, isDeleted: false }).select("+draftRevision +coHostRoles")
 	if (!event) return { notFound: true }
 
 	// Admin OR event owner may review approvals; others see a permission message
@@ -5118,9 +5197,15 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 	// query so the tab, and every tab index after it, is settled on the first paint.
 	const pendingApprovalCount = await Bookings.countDocuments({ eventId, status: BookingStatus.PENDING })
 
+	// What this person may do here: "all" (admin / owner) or the co-host's role modules. The role
+	// list itself holds co-host emails — never shipped in the event JSON.
+	const permissions = hostPermissions(event, session?.user) ?? []
+	const { coHostRoles: _coHostRoles, ...eventJson } = (event as any).toJSON()
+
 	return {
 		props: {
-			event: JSON.stringify(event),
+			event: JSON.stringify(eventJson),
+			hostPermissions: permissions,
 			isAuthorized: true,
 			pendingApprovalCount,
 			// Delete is owner-or-admin only; a co-host doesn't see it (the API refuses it too).
