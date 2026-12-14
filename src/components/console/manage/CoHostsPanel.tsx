@@ -2,7 +2,7 @@ import React, { useState } from "react"
 import axios from "axios"
 import { useRouter } from "next/router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Badge, Box, Button, Collapse, Flex, Icon, Input, SimpleGrid, Spinner, Switch, Text, Tooltip } from "@chakra-ui/react"
+import { Badge, Box, Button, Collapse, Flex, Icon, Input, SimpleGrid, Spinner, Switch, Text } from "@chakra-ui/react"
 import type { IconType } from "react-icons"
 import {
 	FiBriefcase,
@@ -237,7 +237,7 @@ function RolePicker({
 
 	return (
 		<Box>
-			<SimpleGrid minChildWidth="190px" spacing={2}>
+			<SimpleGrid columns={{ base: 2, md: 3 }} spacing={2}>
 				{ROLE_OPTIONS.map((r) => {
 					const selected = role === r
 					const count = r === "custom" ? null : CO_HOST_PRESETS[r].length
@@ -258,7 +258,7 @@ function RolePicker({
 							_hover={{ borderColor: selected ? ORANGE : "#4a4a4a" }}
 							transition="all 0.15s"
 						>
-							<Flex align="center" justify="space-between" mb={1.5}>
+							<Flex align="center" justify="space-between" mb={1.5} gap={1} wrap="wrap">
 								<Flex align="center" gap={2}>
 									<Icon as={ROLE_ICONS[r]} color={selected ? ORANGE : "gray.400"} />
 									<Text color="white" fontWeight="semibold" fontSize="sm">
@@ -501,11 +501,13 @@ export default function CoHostsPanel({ eventId }: { eventId: string }) {
 		const isEditing = editing === person.email
 		const perms = person.permissions || []
 		const dirty = isEditing && (editRole !== (person.role || "custom") || !sameSet(editPerms, perms))
+		const canChange = label === "Co-host" && data.canEdit && !isEditing
+		const canRemove = label === "Co-host" && (data.canEdit || person.isYou) && !isEditing
 		return (
 			<Box key={`${label}:${person.email}`} borderBottom="1px solid #2a2a2a" _last={{ borderBottom: "none" }} bg={isEditing ? "#0d0d0d" : undefined}>
 				<Flex align={{ base: "flex-start", sm: "center" }} gap={3} px={4} py={3.5} wrap={{ base: "wrap", sm: "nowrap" }}>
 					<Initial text={person.name || person.email} owner={label === "Owner"} />
-					<Box flex="1" minW={0}>
+					<Box flex="1" minW={0} flexBasis={{ base: "calc(100% - 52px)", sm: 0 }}>
 						<Flex align="center" gap={2} wrap="wrap">
 							<Text color="white" fontWeight="semibold" noOfLines={1}>
 								{person.name}
@@ -537,10 +539,13 @@ export default function CoHostsPanel({ eventId }: { eventId: string }) {
 							{label === "Owner" ? "Full control of the event" : `Access: ${accessSummary(perms)}`}
 						</Text>
 					</Box>
-					<Flex gap={2} shrink={0} ml={{ base: "52px", sm: 0 }}>
-						{label === "Co-host" && data.canEdit && !isEditing && (
+					{(canChange || canRemove) && (
+					<Flex gap={2} shrink={0} ml={{ base: "52px", sm: 0 }} w={{ base: "calc(100% - 52px)", sm: "auto" }}>
+						{canChange && (
 							<Button
 								size="sm"
+								h={{ base: "40px", sm: 8 }}
+								flex={{ base: 1, sm: "none" }}
 								variant="outline"
 								color="white"
 								borderColor="#434343"
@@ -552,10 +557,11 @@ export default function CoHostsPanel({ eventId }: { eventId: string }) {
 								Edit access
 							</Button>
 						)}
-						{label === "Co-host" && (data.canEdit || person.isYou) && !isEditing && (
-							<Tooltip hasArrow label={person.isYou ? "Leave this event" : person.pending ? "Cancel invite" : "Remove co-host"}>
+						{canRemove && (
 								<Button
 									size="sm"
+									h={{ base: "40px", sm: 8 }}
+								flex={{ base: 1, sm: "none" }}
 									variant="outline"
 									color={person.isYou ? "white" : "red.300"}
 									borderColor="#434343"
@@ -567,9 +573,9 @@ export default function CoHostsPanel({ eventId }: { eventId: string }) {
 								>
 									{person.isYou ? "Leave" : person.pending ? "Cancel invite" : "Remove"}
 								</Button>
-							</Tooltip>
 						)}
 					</Flex>
+					)}
 				</Flex>
 				{isEditing && (
 					<Box px={4} pb={4}>
