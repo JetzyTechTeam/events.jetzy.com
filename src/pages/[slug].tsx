@@ -1,3 +1,4 @@
+import type { PublicEventHost } from "@/lib/event-hosts-server"
 import { hostPermissions as resolveHostPermissions, isEventCoHost, isEventHost, type HostPermission } from "@/lib/event-hosts"
 import { Events } from "@/models/events"
 import { IEvent } from "@/models/events/types"
@@ -32,8 +33,10 @@ type Props = {
 	announcements?: PublicAnnouncement[]
 	/** A co-host's role modules (absent for everyone else — owner and admin are "all" by default). */
 	hostPermissions?: HostPermission[]
+	/** "Hosted By" — owner + co-hosts as names and photos (`publicEventHosts`). */
+	hostedBy?: PublicEventHost[]
 }
-export default function EventDetailPage({ event, pendingApproval, marketingLink, announcements, hostPermissions }: Props) {
+export default function EventDetailPage({ event, pendingApproval, marketingLink, announcements, hostPermissions, hostedBy }: Props) {
 	const { trackEventInteraction } = useAnalytics()
 	const router = useRouter()
 
@@ -227,7 +230,7 @@ export default function EventDetailPage({ event, pendingApproval, marketingLink,
 				<meta name="twitter:image" content={metaImage} />
 			</Head>
 			<ErrorBoundary>
-				<HostedEvents event={data} announcements={announcements || []} hostPermissions={hostPermissions ?? "all"} />
+				<HostedEvents event={data} announcements={announcements || []} hostPermissions={hostPermissions ?? "all"} hostedBy={hostedBy || []} />
 			</ErrorBoundary>
 		</>
 	)
@@ -406,6 +409,10 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 		const { liveAnnouncementsForEvent } = await import("@/lib/event-announcements-server")
 		const announcements = await liveAnnouncementsForEvent(String(event._id))
 
+		// "Hosted By": owner + co-hosts (unless the owner hid them), names and photos only.
+		const { publicEventHosts } = await import("@/lib/event-hosts-server")
+		const hostedBy = await publicEventHosts(event)
+
 		// Co-host roles never ride on the event JSON (`coHostRoles` is select:false). Only a viewer
 		// who IS a co-host costs a lookup; they get their module list, which the page's host tools read.
 		let hostPermissions: HostPermission[] | null = null
@@ -421,6 +428,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 		return {
 			props: {
 				event: eventData,
+				hostedBy,
 				...(hostPermissions ? { hostPermissions } : {}),
 				...(marketingLink ? { marketingLink } : {}),
 				...(announcements.length > 0 ? { announcements } : {}),

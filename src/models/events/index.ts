@@ -424,6 +424,12 @@ const eventsSchema = new Schema<IEvent>(
 			// check projection gets it; a full-document load must add `.select("+coHostRoles")`.
 			select: false,
 		},
+		// "Hosted By" on the event page lists the owner and the co-hosts (2026-12-15). `true` = the
+		// owner chose to list only themselves. Absent = co-hosts shown. No default (shared with mobile).
+		hideCoHosts: {
+			type: Boolean,
+			required: false,
+		},
 		interests: {
 			type: [Schema.Types.ObjectId],
 			required: false,

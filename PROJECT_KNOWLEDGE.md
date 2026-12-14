@@ -194,6 +194,13 @@ if (!canHost(event, (session as any)?.user, "checkIn")) {
   modules to `HostedEvents` (`hostCan`). Co-hosts panel: role picker on add, "Change role" (PATCH
   `co-hosts`), a co-host sees "What you can do". My Events chip "CO-HOST · <role>". The co-host
   email names the role and its modules. Roles are never shipped in event JSON.
+- **"Hosted By" on the event page (2026-12-15).** Above Description: owner first, then the co-hosts
+  (name + profile photo, initial if none; pending invites skipped; one entry per email). Built
+  server-side by `publicEventHosts(event)` (`src/lib/event-hosts-server.ts`) in `[slug].tsx` gSSP →
+  `HostedEvents` `hostedBy` prop — no emails/ids reach the page. No owner → legacy `host.name`, else
+  hidden. `Events.hideCoHosts?: boolean` (no default; absent = shown) = owner lists only themselves;
+  set by `PATCH co-hosts { hideCoHosts }` (owner/admin), switch "Show co-hosts on the event page" in
+  the Co-hosts panel. Pencil (owner/admin) → `manage?tab=co-hosts`. Access is unaffected.
 - `Events.coHostIds?: ObjectId[]` (no default; absent = none; shared collection, mobile ignores
   it). Holds EVERY account id (`Users` + `EventUsers`) with the co-host's email — the session `_id`
   comes from either collection depending on the sign-in path. Index:

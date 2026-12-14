@@ -1,4 +1,5 @@
-import { isEventHost, type HostPermission } from "@/lib/event-hosts"
+import { isEventHost, isEventOwner, type HostPermission } from "@/lib/event-hosts"
+import type { PublicEventHost } from "@/lib/event-hosts-server"
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import dynamic from "next/dynamic"
 import DiscussionBoard from "@/components/events/DiscussionBoard"
@@ -170,9 +171,11 @@ type Props = {
 	 * every host as "all" (the APIs still refuse what a role doesn't cover).
 	 */
 	hostPermissions?: "all" | HostPermission[] | null
+	/** "Hosted By": the owner, then the co-hosts unless the owner hid them. Names and photos only. */
+	hostedBy?: PublicEventHost[]
 }
 
-export default function HostedEvents({ event, announcements = [], hostPermissions }: Props) {
+export default function HostedEvents({ event, announcements = [], hostPermissions, hostedBy = [] }: Props) {
 	const [shareUrl, setShareUrl] = useState("")
 	const [activeTab, setActiveTab] = useState<"bookings" | "waiting-list" | "approvals">("bookings")
 	// Once an event is over, the description and the ticket list are history — the photos are
@@ -297,6 +300,8 @@ export default function HostedEvents({ event, announcements = [], hostPermission
 	// Co-host roles: each host tool below asks for its module. Admin and owner always pass.
 	const hostCan = (perm: HostPermission) =>
 		isAdmin || (isOwner && (hostPermissions == null || hostPermissions === "all" || hostPermissions.includes(perm)))
+	// Who is listed under "Hosted By" is the owner's call (Co-hosts tab), like the co-host list itself.
+	const canEditHostedBy = isAdmin || (!previewAsGuest && !!userId && isEventOwner(event, userId))
 	const isDatePollActive = !!(clonedEvent?.datePoll?.isActive && clonedEvent?.datePoll?.options?.length)
 
 	// ── Inline editing (admin / event owner) ────────────────────────────────
@@ -1799,6 +1804,38 @@ export default function HostedEvents({ event, announcements = [], hostPermission
 							<div className="mt-5">
 								{isDatePollActive && (
 									<DatePollTeaser event={clonedEvent} onOpenPoll={onPollModalOpen} />
+								)}
+								{hostedBy.length > 0 && (
+									<div className="mb-5 pb-5 border-b border-[#2a2e34]">
+										<div className="flex items-center justify-between gap-2 mb-3">
+											<h3 className="text-sm sm:text-base font-semibold">Hosted By</h3>
+											{canEditHostedBy && (
+												<Link
+													href={`/console/events/${clonedEvent._id}/manage?tab=co-hosts`}
+													aria-label="Edit who is shown as hosting"
+													title="Edit who is shown as hosting"
+													className="border border-[#F79432] text-[#F79432] rounded-lg hover:bg-[#F79432] hover:text-black transition-colors flex-shrink-0 inline-flex items-center p-1.5"
+												>
+													<PencilIcon className="w-3.5 h-3.5" />
+												</Link>
+											)}
+										</div>
+										<div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-[#2a2e34] bg-[#15181C] px-4 py-3">
+											{hostedBy.map((h, i) => (
+												<div key={`${h.name}-${i}`} className="flex items-center gap-2.5 min-w-0">
+													{h.image ? (
+														// eslint-disable-next-line @next/next/no-img-element
+														<img src={h.image} alt="" className="w-8 h-8 rounded-full object-cover flex-shrink-0 bg-[#2a2e34]" />
+													) : (
+														<span className="w-8 h-8 rounded-full flex-shrink-0 bg-[#F79432] text-black text-sm font-bold inline-flex items-center justify-center">
+															{h.name.charAt(0).toUpperCase()}
+														</span>
+													)}
+													<span className="text-sm text-white truncate max-w-[200px]" title={h.name}>{h.name}</span>
+												</div>
+											))}
+										</div>
+									</div>
 								)}
 								{(editingSection === "description" || editingSection === "options") ? (
 									<>
