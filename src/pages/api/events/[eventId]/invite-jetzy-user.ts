@@ -8,6 +8,7 @@ import { ensureDbConnected } from "@/configs/database"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/pages/api/auth/[...nextauth]"
 import { Types } from "mongoose"
+import { isJetzyApiFailure, JETZY_NO_TOKEN_MESSAGE, jetzyApiErrorMessage, readJsonSafely } from "@/lib/jetzy-api-error"
 
 const JETZY_API = (process.env.NEXT_PUBLIC_JETZY_API_URL || "https://test.jetzy.com/api").replace(/\/$/, "")
 
@@ -54,30 +55,33 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		return sendResponse(res, null, PENDING_APPROVAL_MESSAGE, false, ResCode.FORBIDDEN)
 	}
 
-	let inviteSent = false
-
-	if (accessToken) {
-		try {
-			const inviteRes = await fetch(`${JETZY_API}/v2/events/${eventId}/members/invite`, {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"Accept": "application/json",
-					"Authorization": `Bearer ${accessToken}`,
-				},
-				body: JSON.stringify({ userId, mobile: false }),
-			})
-			inviteSent = inviteRes.ok
-		} catch (err) {
-			console.error("[invite-jetzy-user] Invite failed:", err)
-		}
+	// The invite is the Jetzy backend's (push + its own email), sent with the host's token. Its
+	// failure is reported, never answered with "Invitation sent!" — an expired token used to look
+	// exactly like a successful invite.
+	if (!accessToken) {
+		return sendResponse(res, null, JETZY_NO_TOKEN_MESSAGE, false, ResCode.UNAUTHORIZED)
 	}
 
-	return sendResponse(
-		res,
-		{ inviteSent },
-		inviteSent ? "Invitation sent." : "Invite processed.",
-		true,
-		ResCode.OK
-	)
+	try {
+		const inviteRes = await fetch(`${JETZY_API}/v2/events/${eventId}/members/invite`, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"Accept": "application/json",
+				"Authorization": `Bearer ${accessToken}`,
+			},
+			body: JSON.stringify({ userId, mobile: false }),
+		})
+		const body = await readJsonSafely(inviteRes)
+		if (isJetzyApiFailure(inviteRes.status, body)) {
+			console.warn(`[invite-jetzy-user] upstream ${inviteRes.status} for event ${eventId}`)
+			const status = inviteRes.status >= 400 && inviteRes.status < 600 ? inviteRes.status : ResCode.BAD_GATEWAY
+			return sendResponse(res, null, jetzyApiErrorMessage(inviteRes.status, body, "Couldn't send the invitation. Please try again."), false, status)
+		}
+	} catch (err) {
+		console.error("[invite-jetzy-user] Invite failed:", err)
+		return sendResponse(res, null, "Couldn't reach Jetzy to send the invitation. Please try again.", false, ResCode.BAD_GATEWAY)
+	}
+
+	return sendResponse(res, { inviteSent: true }, "Invitation sent.", true, ResCode.OK)
 }
