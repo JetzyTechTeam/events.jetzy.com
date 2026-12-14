@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { eventPath } from "@/lib/event-slug"
 import { ResCode } from "@Jetzy/lib/responseCodes"
@@ -52,8 +52,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
 		// Non-admin must be the event owner to access analytics
 		if (!isAdmin) {
-			const event = await Events.findById(eventId, { ownerId: 1, coHostIds: 1 }).lean()
-			if (!event || !isEventHost(event, userId)) {
+			const event = await Events.findById(eventId, { ownerId: 1, coHostIds: 1, coHostRoles: 1 }).lean()
+			if (!event || !canHost(event, (session as any)?.user, "sales")) {
 				return sendResponse(res, null, "Access denied. You can only view analytics for your own events.", false, ResCode.FORBIDDEN)
 			}
 		}

@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import type { NextApiRequest, NextApiResponse } from "next"
 import { getServerSession } from "next-auth"
 import { authOptions } from "../auth/[...nextauth]"
@@ -34,8 +34,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 	if (!invitation) return sendResponse(res, null, "Guest not found.", false, ResCode.NOT_FOUND)
 
 	if (!isAdmin) {
-		const event = await Events.findById((invitation as any).eventId, { ownerId: 1, coHostIds: 1 }).lean()
-		if (!event || !isEventHost(event, userId)) {
+		const event = await Events.findById((invitation as any).eventId, { ownerId: 1, coHostIds: 1, coHostRoles: 1 }).lean()
+		if (!event || !canHost(event, (session as any)?.user, ["guests", "messaging"])) {
 			return sendResponse(res, null, "Not authorized.", false, ResCode.FORBIDDEN)
 		}
 	}

@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -33,8 +33,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 				return sendResponse(res, null, "Invalid eventId", false, ResCode.BAD_REQUEST)
 			}
 			if (!isAdmin) {
-				const ev = await Events.findById(eventId, { ownerId: 1, coHostIds: 1 }).lean()
-				if (!ev || !isEventHost(ev, userId)) {
+				const ev = await Events.findById(eventId, { ownerId: 1, coHostIds: 1, coHostRoles: 1 }).lean()
+				if (!ev || !canHost(ev, (session as any)?.user, "sales")) {
 					return sendResponse(res, null, "Forbidden", false, ResCode.FORBIDDEN)
 				}
 			}

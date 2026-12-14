@@ -396,10 +396,33 @@ const eventsSchema = new Schema<IEvent>(
 		// Every co-host EMAIL the owner added, lowercased — including people with no account yet.
 		// Signing in with one of these emails adds that account's id to `coHostIds`
 		// (`claimCoHostInvites` in src/lib/event-hosts-server.ts). No default.
+		// `select: false` — invited emails must never reach a public page or list; ask for it
+		// explicitly (`HOST_FIELDS` / `"+coHostEmails"`).
 		coHostEmails: {
 			type: [String],
 			required: false,
 			default: undefined,
+			select: false,
+		},
+		// Each co-host's ROLE, keyed by lowercased email like `coHostEmails`: which modules
+		// (`HOST_PERMISSIONS` in src/lib/event-hosts.ts) they may use. A co-host with no entry has
+		// base access only. No default (shared with mobile).
+		coHostRoles: {
+			type: [
+				new Schema(
+					{
+						email: { type: String, required: true },
+						role: { type: String, required: true },
+						permissions: { type: [String], default: undefined },
+					},
+					{ _id: false },
+				),
+			],
+			required: false,
+			default: undefined,
+			// Holds co-host emails — never shipped by default. `HOST_FIELDS` names it, so every host
+			// check projection gets it; a full-document load must add `.select("+coHostRoles")`.
+			select: false,
 		},
 		interests: {
 			type: [Schema.Types.ObjectId],

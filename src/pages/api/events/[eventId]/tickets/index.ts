@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { bidSuggestedProblem } from "@/lib/ticket-bid"
 import { ResCode } from "@Jetzy/lib/responseCodes"
@@ -100,12 +100,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		}
 
 		const event = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false })
-			.select("_id ownerId coHostIds tickets")
+			.select("_id ownerId coHostIds coHostRoles tickets")
 			.lean()
 		if (!event) {
 			return sendResponse(res, null, "Event not found", false, ResCode.NOT_FOUND)
 		}
-		if (!isAdmin && !isEventHost(event, userId)) {
+		if (!isAdmin && !canHost(event, (session as any)?.user, "tickets")) {
 			return sendResponse(res, null, "Access denied. You can only edit your own events.", false, ResCode.FORBIDDEN)
 		}
 

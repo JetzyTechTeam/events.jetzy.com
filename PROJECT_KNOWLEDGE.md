@@ -154,22 +154,46 @@ events/discussion-comments.ts, events/comments.ts, events/event-invitations.ts, 
 - `unauthorizedOnly(context)` → redirects authed users (admin→dashboard, user→home)
 - `isAuthorized(context)` → boolean
 
-### Host Check (owner OR co-host) — `src/lib/event-hosts.ts` (2026-12-14)
-Never compare `ownerId` inline. Select `ownerId coHostIds` (`HOST_FIELDS` / `HOST_PROJECTION`) on
-the event query — a projection without `coHostIds` silently denies co-hosts.
+### Host Check (owner OR co-host, by ROLE module) — `src/lib/event-hosts.ts` (2026-12-14)
+Never compare `ownerId` inline. A host tool asks for its MODULE with `canHost` (admin + owner
+always pass; a co-host only with that module in their role). Select `HOST_FIELDS`
+(`ownerId coHostIds coHostRoles`) — `coHostRoles` and `coHostEmails` are `select: false`, so a
+full-document load needs `.select("+coHostRoles")`, and a projection without it fails CLOSED.
 ```ts
-import { isEventHost } from "@/lib/event-hosts"
-const event = await Events.findById(eventId).select("_id ownerId coHostIds").lean()
-if (!isAdmin && !isEventHost(event, userId)) {
+import { canHost, HOST_FIELDS } from "@/lib/event-hosts"
+const event = await Events.findById(eventId).select(`_id ${HOST_FIELDS}`).lean()
+if (!canHost(event, (session as any)?.user, "checkIn")) {
   return sendResponse(res, null, "Forbidden.", false, ResCode.FORBIDDEN)
 }
 ```
+- Modules (`HOST_PERMISSIONS`): `details`, `tickets`, `guests`, `approvals`, `checkIn`,
+  `messaging`, `promotion`, `questions`, `albums`, `sales`. `isEventHost` = BASE access only
+  (open Manage, My Events, discussion badge, chat).
 - `canManageEvent(event, userId, role)` = admin || owner || co-host. `canEditCoHosts` = admin ||
   owner (delete event, add/remove co-hosts). Lists: `{ isDeleted: false, ...hostedByFilter(userId),
   ...searchFilter }` — it's `$and`-wrapped so a search `$or` can't overwrite it.
 - Owner-only on purpose: `api/events/[eventId]/delete.ts`, `api/events/[eventId]/co-hosts.ts` writes.
 
 ## Feature: Event co-hosts (2026-12-14)
+- **Roles (2026-12-14).** `Events.coHostRoles?: [{ email, role, permissions[] }]` (`select: false`,
+  no default), keyed by lowercased email like `coHostEmails`. Presets (`CO_HOST_PRESETS`): Full
+  access (all 10), Event manager (all but `sales`), Door staff (`checkIn`), Marketer (`messaging`,
+  `promotion`, `sales`), Custom. A co-host with NO entry = base access only ("View only") — fail
+  closed; pre-roles co-hosts got `full` from `scripts/backfill-cohost-roles.ts` (run per DB).
+  Module → routes: details = update/details/draft-revision/clone/feedback link (update.ts keeps
+  stored tickets + isPaid without `tickets`); tickets = tickets routes + console tickets page;
+  guests = bookings cancel/delete/update-tickets, waiting list, guests lists, console bookings;
+  approvals = approve/reject/update-request; checkIn = check-in/*; messaging = invites, blasts,
+  thank-you, Jetzy-user search/invite; promotion = referral codes + marketing links; questions =
+  update-questions; albums = albums/** (album page decides `canManageAlbum` server-side); sales =
+  analytics/* (lists via `hostedWithPermissionFilter`). `get-bookings` / `event-bookings` accept any
+  of guests/approvals/questions/sales/details/tickets.
+  UI: Manage gSSP returns `hostPermissions`; tabs filter through `SECTION_PERMISSION`
+  (manageSections.ts); Overview is read-only without `details` (tickets-only saves via PATCH
+  tickets, button "Save tickets"); quick actions / stats gated; `[slug].tsx` passes a co-host's
+  modules to `HostedEvents` (`hostCan`). Co-hosts panel: role picker on add, "Change role" (PATCH
+  `co-hosts`), a co-host sees "What you can do". My Events chip "CO-HOST · <role>". The co-host
+  email names the role and its modules. Roles are never shipped in event JSON.
 - `Events.coHostIds?: ObjectId[]` (no default; absent = none; shared collection, mobile ignores
   it). Holds EVERY account id (`Users` + `EventUsers`) with the co-host's email — the session `_id`
   comes from either collection depending on the sign-in path. Index:

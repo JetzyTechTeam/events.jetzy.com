@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -33,13 +33,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         // `+draftRevision` because the field is `select: false` — without it the carry-forward
         // below would never see a draft and would silently do nothing.
-        const event = await Events.findById(eventId).select("+draftRevision")
+        const event = await Events.findById(eventId).select("+draftRevision +coHostRoles")
 
         // @ts-ignore
         if (session.user.role !== Roles.ADMIN && session.user.role !== Roles.SUPER_ADMIN) {
             // Also allow the event host to update their own event's questions
             // @ts-ignore
-            if (!event || !isEventHost(event, session.user._id)) {
+            if (!event || !canHost(event, (session as any)?.user, "questions")) {
                 return sendResponse(res, null, "Unauthorized.", false, ResCode.FORBIDDEN)
             }
         }

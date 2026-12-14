@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { NextApiRequest, NextApiResponse } from "next"
 import { sendResponse } from "@/lib/helpers"
 import { ResCode } from "@/lib/responseCodes"
@@ -41,10 +41,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		const userRole = session.user?.role
 		const isAdmin = userRole === "admin" || userRole === "super admin"
 		if (!isAdmin) {
-			const event = await Events.findById(eventId).lean()
+			const event = await Events.findById(eventId).select("+coHostRoles").lean()
 			// @ts-ignore
 			const userId = (session.user as any)?._id?.toString()
-			if (!event || !isEventHost(event, userId)) {
+			if (!event || !canHost(event, (session as any)?.user, "checkIn")) {
 				return sendResponse(res, null, "Access denied. Admin or event owner only.", false, ResCode.FORBIDDEN)
 			}
 		}

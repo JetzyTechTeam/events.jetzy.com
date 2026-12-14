@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { NextApiRequest, NextApiResponse } from "next";
 import sendgrid from "@sendgrid/mail";
 import { z } from "zod";
@@ -99,14 +99,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(401).json({ message: "Not authenticated" });
     }
 
-    const event = await Events.findById(eventId).select("_id ownerId coHostIds privacy adminApprovalStatus");
+    const event = await Events.findById(eventId).select("_id ownerId coHostIds coHostRoles privacy adminApprovalStatus");
     if (!event) {
       return res.status(404).json({ message: "Event not found" });
     }
 
     const role = (session?.user as any)?.role;
     const isAdmin = role === "admin" || role === "super admin";
-    if (!isAdmin && !isEventHost(event, userId)) {
+    if (!isAdmin && !canHost(event, (session as any)?.user, "messaging")) {
       return res.status(403).json({ message: "You can only invite guests to your own events" });
     }
 

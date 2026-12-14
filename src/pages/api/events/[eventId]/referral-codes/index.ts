@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -48,13 +48,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		}
 
 		// Verify event exists
-		const event = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false })
+		const event = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }).select("+coHostRoles")
 		if (!event) {
 			return sendResponse(res, null, "Event not found", false, ResCode.NOT_FOUND)
 		}
 
 		// Allow admin or event owner only
-		if (!isAdmin && !isEventHost(event, userId)) {
+		if (!isAdmin && !canHost(event, (session as any)?.user, "promotion")) {
 			return sendResponse(res, null, "Access denied. Only the event owner can manage referral codes.", false, ResCode.FORBIDDEN)
 		}
 

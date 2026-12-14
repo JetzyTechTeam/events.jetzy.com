@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { NextApiRequest, NextApiResponse } from "next"
 import { WaitingList } from "@/models/waitingList"
 import { sendResponse } from "@/lib/helpers"
@@ -33,9 +33,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		}
 
 		// Ownership: admin OR owner of the event
-		const event = await Events.findById(entry.eventId).select("ownerId coHostIds").lean()
+		const event = await Events.findById(entry.eventId).select("ownerId coHostIds coHostRoles").lean()
 		if (!event) return sendResponse(res, null, "Event not found", false, ResCode.NOT_FOUND)
-		if (!isAdmin && !isEventHost(event, userId)) {
+		if (!isAdmin && !canHost(event, (session as any)?.user, "guests")) {
 			return sendResponse(res, null, "Not authorized", false, ResCode.FORBIDDEN)
 		}
 

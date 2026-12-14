@@ -1,4 +1,6 @@
-import { coHostIdStrings, isEventHost } from "@/lib/event-hosts"
+import { canHost, coHostIdStrings, isEventOwner } from "@/lib/event-hosts"
+import { getServerSession } from "next-auth"
+import { authOptions } from "@/pages/api/auth/[...nextauth]"
 import React, { useCallback, useEffect, useMemo, useState } from "react"
 import { eventAlbumPath, eventAlbumUrl, eventPath, findEventByPreviousSlug, withQuery } from "@/lib/event-slug"
 import { ALBUM_DESCRIPTION_LIMIT, ALBUM_TITLE_LIMIT, albumFieldCounter, albumFieldRefusal } from "@/lib/album-field-limits"
@@ -27,6 +29,11 @@ type Props = {
 	/** Absent when the album has been deleted — see `removed`. */
 	album?: string
 	event: string
+	/**
+	 * A co-host whose role includes "Albums & photo requests" (decided server-side — roles are
+	 * never sent to the page). The owner and admins are recognised on the client as well.
+	 */
+	canManageAlbum?: boolean
 	/**
 	 * The album existed and was deleted. Deliberately NOT a 404: the shared photo link is the
 	 * one people were mailed, and the site-wide 404 tells them "Event Not Found" and offers the
@@ -206,10 +213,10 @@ function AlbumRemoved({ event: eventJson }: { event: string }) {
  */
 export default function AlbumPage(props: Props) {
 	if (props.removed || !props.album) return <AlbumRemoved event={props.event} />
-	return <AlbumPhotoTourPage album={props.album} event={props.event} />
+	return <AlbumPhotoTourPage album={props.album} event={props.event} canManageAlbum={!!props.canManageAlbum} />
 }
 
-function AlbumPhotoTourPage({ album: albumJson, event: eventJson }: { album: string; event: string }) {
+function AlbumPhotoTourPage({ album: albumJson, event: eventJson, canManageAlbum }: { album: string; event: string; canManageAlbum: boolean }) {
 	const album = useMemo(() => JSON.parse(albumJson) as Album, [albumJson])
 	const event = useMemo(() => JSON.parse(eventJson) as { _id: string; name: string; slug: string; ownerId?: string; coHostIds?: string[] }, [eventJson])
 
@@ -261,7 +268,7 @@ function AlbumPhotoTourPage({ album: albumJson, event: eventJson }: { album: str
 	const role = (session?.user as any)?.role
 	const isAdmin = role === "admin" || role === "super admin"
 	const userId = (session?.user as any)?._id?.toString()
-	const canManage = isAdmin || (!!userId && isEventHost(event, userId))
+	const canManage = isAdmin || canManageAlbum || (!!userId && isEventOwner(event, userId))
 	// Tagging emails someone in your name, so it needs a real session — the name+email
 	// guest cookie is enough to view but not to tag.
 	const canTag = !!session
@@ -1272,8 +1279,8 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 		// Same resolution order as the event page: exact → case-insensitive → raw → ObjectId.
 		const escaped = slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 		let event: any =
-			(await Events.findOne({ slug, isDeleted: false }).select("_id name slug ownerId coHostIds").lean()) ||
-			(await Events.findOne({ slug: { $regex: new RegExp(`^${escaped}$`, "i") }, isDeleted: false }).select("_id name slug ownerId coHostIds").lean())
+			(await Events.findOne({ slug, isDeleted: false }).select("_id name slug ownerId coHostIds coHostRoles").lean()) ||
+			(await Events.findOne({ slug: { $regex: new RegExp(`^${escaped}$`, "i") }, isDeleted: false }).select("_id name slug ownerId coHostIds coHostRoles").lean())
 
 		// Retired slug — the event url changed after this album link was shared. Redirect to
 		// the current one rather than 404ing; same rule as the event page.
@@ -1290,7 +1297,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 		}
 
 		if (!event && /^[0-9a-f]{24}$/i.test(slug)) {
-			event = await Events.findOne({ _id: slug, isDeleted: false }).select("_id name slug ownerId coHostIds").lean()
+			event = await Events.findOne({ _id: slug, isDeleted: false }).select("_id name slug ownerId coHostIds coHostRoles").lean()
 		}
 		if (!event) return { notFound: true }
 
@@ -1323,8 +1330,13 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 			}
 		}
 
+		// Co-host roles live server-side only: ask here whether this visitor may manage albums.
+		const session = await getServerSession(context.req, context.res, authOptions).catch(() => null)
+		const canManageAlbum = !!session && canHost(event, (session as any).user, "albums")
+
 		return {
 			props: {
+				canManageAlbum,
 				album: JSON.stringify({
 					_id: album._id.toString(),
 					eventId: album.eventId.toString(),

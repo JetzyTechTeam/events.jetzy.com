@@ -1,5 +1,5 @@
 // Next.js API route support: https://nextjs.org/docs/api-routes/introduction
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import { generateRandomId, sendResponse } from "@Jetzy/lib/helpers"
 import { bidSuggestedProblem } from "@/lib/ticket-bid"
 import { ResCode } from "@Jetzy/lib/responseCodes"
@@ -233,16 +233,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		if (isPaid && tickets.length === 0) return sendResponse(res, null, "You need to add at least one ticket to a paid event.", false, ResCode.BAD_REQUEST)
 
 		// Get the event
-		const event = await Events.findOne({ _id: new Types.ObjectId(eventId as string) })
+		const event = await Events.findOne({ _id: new Types.ObjectId(eventId as string) }).select("+coHostRoles")
 		if (!event) return sendResponse(res, null, "Event not found", false, ResCode.NOT_FOUND)
 
 		// Ownership check — admin can edit any event, user can only edit their own
 		const userRole = (session.user as any)?.role
 		const isAdmin = userRole === "admin" || userRole === "super admin"
 		const userId = (session.user as any)?._id?.toString()
-		if (!isAdmin && !isEventHost(event, userId)) {
-			return sendResponse(res, null, "Forbidden. You can only edit your own events.", false, ResCode.FORBIDDEN)
+		// Co-host roles: this full save needs "Edit event details". It also carries the tickets, so a
+		// co-host WITHOUT "Tickets & pricing" has them (and isPaid) kept exactly as stored — a
+		// tickets-only co-host saves through the inline tickets route instead.
+		if (!isAdmin && !canHost(event, (session as any)?.user, "details")) {
+			return sendResponse(res, null, "Forbidden. You don't have access to edit this event's details.", false, ResCode.FORBIDDEN)
 		}
+		const mayEditTickets = canHost(event, (session as any)?.user, "tickets")
 
 		// Banner media cap for non-admin hosts. `storedCount` grandfathers events that predate
 		// the cap: without it a flat rejection here would make an over-limit event unsavable,
@@ -286,7 +290,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		// price only when the price actually changed, and treats requireApproval / memberships /
 		// membershipInterval as preserve-on-omit. Two copies of that would be two chances to
 		// orphan a booking or double-charge a buyer.
-		const resolvedTickets = await resolveTickets(event.tickets as any, tickets as any)
+		const resolvedTickets = mayEditTickets ? await resolveTickets(event.tickets as any, tickets as any) : (event.tickets as any)
 
 		// Date poll: votes are never taken from the client and never wiped by a save.
 		//
@@ -344,7 +348,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 					coordinates: { long: longitude, lat: latitude, placeId: placeId || undefined },
 				} : {}),
 				desc: desc ?? "",
-				isPaid,
+				isPaid: mayEditTickets ? isPaid : (event as any).isPaid,
 				capacity,
 				// Event-level default for tickets that don't set their own flag (paid tickets support
 				// approval now — card authorized at checkout, captured on approval). Private Premium

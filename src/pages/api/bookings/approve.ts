@@ -1,4 +1,4 @@
-import { isEventHost } from "@/lib/event-hosts"
+import { canHost } from "@/lib/event-hosts"
 import type { NextApiRequest, NextApiResponse } from "next"
 import { bookingUnitPrice } from "@/lib/ticket-bid"
 import { getServerSession } from "next-auth"
@@ -67,11 +67,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		return sendResponse(res, null, "This booking is not awaiting approval.", false, ResCode.BAD_REQUEST)
 	}
 
-	const event = await Events.findById(booking.eventId)
+	const event = await Events.findById(booking.eventId).select("+coHostRoles")
 	if (!event) return sendResponse(res, null, "Event not found.", false, ResCode.NOT_FOUND)
 
 	// Ownership: admin OR owner of the event
-	if (!isAdmin && !isEventHost(event, userId)) {
+	if (!isAdmin && !canHost(event, (session as any)?.user, "approvals")) {
 		return sendResponse(res, null, "Not authorized.", false, ResCode.FORBIDDEN)
 	}
 
