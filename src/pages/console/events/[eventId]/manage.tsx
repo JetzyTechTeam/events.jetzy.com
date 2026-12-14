@@ -3709,6 +3709,14 @@ function GuestsList({ eventId, event }: { eventId: string; event?: any }) {
 		return isRequestAdjusted(booking) ? `${label} (edited — asked for ${bookingTicketCount(booking.tickets)})` : label
 	}
 
+	// When the booking was made (bought, or requested if it went to approval) — the row's
+	// primary booking, same as the CSV's "Booked At". Invite-only rows have none.
+	const formatBookedAt = (booking: any): string => {
+		if (!booking?.createdAt) return '—'
+		const ms = new Date(booking.createdAt).getTime()
+		return Number.isFinite(ms) ? DateTime.fromMillis(ms).toLocaleString(DateTime.DATETIME_MED) : '—'
+	}
+
 	// Cancelling is the ordinary way to end a booking: the guest is emailed, any live card
 	// hold is released and `cancelledBy` / `cancelledAt` are written. Delete (below) destroys
 	// the record silently and stays only for cleaning up junk rows.
@@ -4428,6 +4436,9 @@ function GuestsList({ eventId, event }: { eventId: string; event?: any }) {
 										<Text color="white" fontWeight={700} fontSize="15px" noOfLines={1} textDecoration={c.cancelled ? "line-through" : undefined}>
 											{row.name || "—"}
 										</Text>
+										{c.booking?.createdAt && (
+											<Text mt={0.5} color="#9C9C9C" fontSize="12px">Booked {formatBookedAt(c.booking)}</Text>
+										)}
 									</Box>
 									{/* 12px: `HoldExpiry` sets no size of its own, and at the card's 16px the
 									    countdown was the biggest thing on it. */}
@@ -4505,6 +4516,7 @@ function GuestsList({ eventId, event }: { eventId: string; event?: any }) {
 						<Thead>
 							<Tr>
 								<Th color="#9C9C9C">Name</Th>
+								<Th color="#9C9C9C">Booked At</Th>
 								<Th color="#9C9C9C">Email</Th>
 								<Th color="#9C9C9C">Type</Th>
 								<Th color="#9C9C9C">Status</Th>
@@ -4521,6 +4533,7 @@ function GuestsList({ eventId, event }: { eventId: string; event?: any }) {
 								return (
 									<Tr key={c.email} opacity={c.cancelled ? 0.55 : 1}>
 										<Td color="white" textDecoration={c.cancelled ? "line-through" : undefined}>{row.name || "—"}</Td>
+										<Td color="white" whiteSpace="nowrap">{formatBookedAt(c.booking)}</Td>
 										<Td color="white" textDecoration={c.cancelled ? "line-through" : undefined}>{row.email}</Td>
 										<Td>{c.type}</Td>
 										<Td color="white">{c.status}</Td>
@@ -4620,6 +4633,10 @@ function GuestsList({ eventId, event }: { eventId: string; event?: any }) {
 									<Box>
 										<Text fontSize="xs" color="#9C9C9C">Name</Text>
 										<Text fontWeight="semibold">{selectedGuest.booking?.customerName || selectedGuest.guest?.name || '—'}</Text>
+									</Box>
+									<Box>
+										<Text fontSize="xs" color="#9C9C9C">Booked At</Text>
+										<Text fontWeight="semibold">{formatBookedAt(selectedGuest.booking)}</Text>
 									</Box>
 									<Box>
 										<Text fontSize="xs" color="#9C9C9C">Email</Text>
