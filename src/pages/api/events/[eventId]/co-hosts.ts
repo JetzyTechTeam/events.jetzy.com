@@ -10,20 +10,28 @@ import { Users } from "@/models/userModal"
 import { EventUsers } from "@/models/eventUsersModal"
 import { canEditCoHosts, canManageEvent, isEventCoHost, MAX_CO_HOSTS } from "@/lib/event-hosts"
 import { escapeRegExp } from "@/utils/text"
+import { normalizeCoHostEmail } from "@/lib/event-hosts-server"
 
 /**
  * Co-hosts of an event (2026-12-14).
  *
  *  GET    — any host or admin: the owner, the co-hosts, and what the caller may do.
- *  POST   { email } — owner or admin: add the Jetzy account(s) with that email.
+ *  POST   { email } — owner or admin: add that email as a co-host. Any email: with no account yet
+ *                     it is an INVITE, which turns into access when they sign in with it.
  *  DELETE { email } — owner or admin removes anyone; a co-host may remove THEMSELVES (leave).
  *
  * A co-host is stored as EVERY account id with that email, in `Users` and `EventUsers` — the
  * session `_id` comes from either collection depending on the sign-in path. The list groups ids
- * back into people by lowercased email. Only existing accounts can be added (no invites).
+ * back into people by lowercased email.
+ *
+ * Every added email is ALSO kept in `coHostEmails` (lowercased), the source of truth for "who
+ * was invited". Sign-in adds the account's id to `coHostIds` (`claimCoHostInvites`, called from
+ * the NextAuth jwt callback), and so does any read here that finds an account for a waiting
+ * invite (someone who signed up in the mobile app). Removing a co-host pulls BOTH, or their
+ * next sign-in would add them back.
  */
 
-type Person = { email: string; name: string; isYou: boolean }
+type Person = { email: string; name: string; isYou: boolean; pending?: boolean }
 type AccountDoc = { _id: Types.ObjectId; email?: string; firstName?: string; lastName?: string }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -56,13 +64,17 @@ async function accountsByIds(ids: unknown[]): Promise<AccountDoc[]> {
 	return [...u, ...eu]
 }
 
-/** Co-host ids grouped into people (one row per email). Ids with no account left are dropped. */
+/**
+ * The co-hosts as people, one row per email: accounts behind `coHostIds`, plus every invited
+ * email in `coHostEmails` with no account among them yet. An invite whose email now HAS an
+ * account (signed up elsewhere since) is claimed here and listed as a co-host.
+ */
 async function coHostPeople(event: any, sessionEmail: string): Promise<Person[]> {
 	const docs = await accountsByIds(event?.coHostIds || [])
 	const byEmail = new Map<string, Person>()
-	for (const doc of docs) {
+	const add = (doc: AccountDoc) => {
 		const email = String(doc.email || "").trim()
-		if (!email) continue
+		if (!email) return
 		const key = email.toLowerCase()
 		const existing = byEmail.get(key)
 		const name = displayName(doc, email)
@@ -71,7 +83,23 @@ async function coHostPeople(event: any, sessionEmail: string): Promise<Person[]>
 			byEmail.set(key, { email, name, isYou: !!sessionEmail && key === sessionEmail })
 		}
 	}
-	return Array.from(byEmail.values()).sort((a, b) => a.name.localeCompare(b.name))
+	docs.forEach(add)
+
+	const waiting = Array.from(new Set(((event?.coHostEmails || []) as unknown[]).map(normalizeCoHostEmail))).filter(
+		(key) => key && !byEmail.has(key),
+	)
+	for (const key of waiting) {
+		const accounts = await accountsByEmail(key)
+		if (accounts.length) {
+			await Events.updateOne({ _id: event._id }, { $addToSet: { coHostIds: { $each: accounts.map((a) => a._id) } } })
+			accounts.forEach(add)
+		} else {
+			byEmail.set(key, { email: key, name: key, isYou: !!sessionEmail && key === sessionEmail, pending: true })
+		}
+	}
+
+	// Joined co-hosts first, then waiting invites; each alphabetically.
+	return Array.from(byEmail.values()).sort((a, b) => Number(!!a.pending) - Number(!!b.pending) || a.name.localeCompare(b.name))
 }
 
 async function ownerPerson(event: any, sessionEmail: string): Promise<Person | null> {
@@ -99,7 +127,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 	const role = (session.user as any)?.role
 	const sessionEmail = String(session.user?.email || "").trim().toLowerCase()
 
-	const loadEvent = () => Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }).select("_id name ownerId coHostIds").lean<any>()
+	const loadEvent = () => Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }).select("_id name ownerId coHostIds coHostEmails").lean<any>()
 
 	try {
 		const event = await loadEvent()
@@ -128,9 +156,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 				return sendResponse(res, null, "Only the event owner or an admin can add co-hosts.", false, ResCode.FORBIDDEN)
 			}
 			const accounts = await accountsByEmail(email)
-			if (!accounts.length) {
-				return sendResponse(res, null, "No Jetzy account uses this email. Ask them to sign up first.", false, ResCode.NOT_FOUND)
-			}
 			const owner = await ownerPerson(event, sessionEmail)
 			if ((owner && owner.email.toLowerCase() === key) || accounts.some((a) => event.ownerId && String(a._id) === String(event.ownerId))) {
 				return sendResponse(res, null, "That's the event owner — they already manage it.", false, ResCode.BAD_REQUEST)
@@ -142,22 +167,39 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 				return sendResponse(res, null, `An event can have up to ${MAX_CO_HOSTS} co-hosts.`, false, ResCode.BAD_REQUEST)
 			}
 
+			// The email always goes on the invite list; the ids of any accounts it has go on now.
 			// $addToSet even when "already": a second account under the same email (signed up on the
 			// other platform since) gets added too.
-			await Events.updateOne({ _id: event._id }, { $addToSet: { coHostIds: { $each: accounts.map((a) => a._id) } } })
+			await Events.updateOne(
+				{ _id: event._id },
+				{
+					$addToSet: {
+						coHostEmails: key,
+						...(accounts.length ? { coHostIds: { $each: accounts.map((a) => a._id) } } : {}),
+					},
+				},
+			)
 			const updated = await loadEvent()
 
 			if (!already) {
 				const { sendCoHostAdded } = await import("@/lib/send-grid")
 				const first = accounts.find((a) => a.firstName) || accounts[0]
 				await sendCoHostAdded({
-					email: first.email || email,
-					firstName: first.firstName,
+					email: first?.email || email,
+					firstName: first?.firstName,
+					hasAccount: accounts.length > 0,
 					addedByName: (session.user as any)?.name || (session.user as any)?.fullName,
 					event: { _id: event._id, name: event.name || "your event" },
 				})
 			}
-			return respond(updated, already ? "Already a co-host." : "Co-host added.")
+			return respond(
+				updated,
+				already
+					? "Already a co-host."
+					: accounts.length
+						? "Co-host added."
+						: "Invite sent. They'll become a co-host when they sign in with this email.",
+			)
 		}
 
 		// DELETE
@@ -171,7 +213,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			...listed.filter((a) => String(a.email || "").toLowerCase() === key).map((a) => a._id),
 			...(await accountsByEmail(email)).map((a) => a._id),
 		]
-		if (ids.length) await Events.updateOne({ _id: event._id }, { $pull: { coHostIds: { $in: ids } } })
+		// Pull the email too, or their next sign-in would claim the invite again.
+		await Events.updateOne(
+			{ _id: event._id },
+			{ $pull: { coHostEmails: key, ...(ids.length ? { coHostIds: { $in: ids } } : {}) } },
+		)
 		const updated = await loadEvent()
 		return respond(updated, leavingSelf ? "You left this event." : "Co-host removed.")
 	} catch (error: any) {

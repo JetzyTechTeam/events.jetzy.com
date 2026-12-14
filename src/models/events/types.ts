@@ -137,6 +137,7 @@ export interface IEvent extends IBaseModelProps {
 	deleteTracker(): Promise<void>
 	ownerId?: any;
 	coHostIds?: any[];
+	coHostEmails?: string[];
 	host?: {
 		name?: string;
 		email?: string;

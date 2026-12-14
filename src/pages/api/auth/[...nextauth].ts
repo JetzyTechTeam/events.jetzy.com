@@ -8,6 +8,7 @@ import { AuthorizeSSOApi, SignupSSOApi } from "@Jetzy/services/auth/authapis"
 import { verifyMagicToken } from "@/lib/magicLink"
 import { flushPendingProfile } from "@/lib/jetzy-profile-server"
 import { isMembershipEntitled } from "@/lib/memberships"
+import { claimCoHostInvites } from "@/lib/event-hosts-server"
 
 export const authOptions: NextAuthOptions = {
   session: {
@@ -482,6 +483,10 @@ export const authOptions: NextAuthOptions = {
         token.profile = user
         // @ts-ignore
         token.accessToken = user.accessToken
+        // Sign-in: become co-host of every event that invited this email (src/lib/event-hosts-server.ts).
+        // Awaited so the page the person lands on (often the invite's Manage link) already lets them in.
+        // @ts-ignore
+        await claimCoHostInvites(user._id || user.id, user.email)
       }
       // `useSession().update({ name, image })` after the profile-completion form, so the navbar
       // shows the new photo and name without a re-login. Only these two keys are accepted — the
