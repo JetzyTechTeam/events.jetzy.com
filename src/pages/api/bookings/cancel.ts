@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { NextApiRequest, NextApiResponse } from "next"
 import { bookingUnitPrice } from "@/lib/ticket-bid"
 import { removeBookingFromEventChat } from "@/lib/event-chat-members"
@@ -47,7 +48,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		//                      confirmation email, used by guests who never made an account)
 		const session = await getServerSession(req, res, authOptions)
 		const isAdmin = sessionIsAdmin(session)
-		const isHost = !!session && !!event?.ownerId && event.ownerId.toString() === sessionUserId(session)
+		const isHost = !!session && isEventHost(event, sessionUserId(session))
 		const isBooker = sessionOwnsBooking(session, booking as any)
 
 		if (session && !isAdmin && !isHost && !isBooker) {

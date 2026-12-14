@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { Events } from "@/models/events"
 import { IEvent } from "@/models/events/types"
 import { GetServerSideProps } from "next"
@@ -377,7 +378,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 			const role = (session?.user as any)?.role
 			const isAdmin = role === "admin" || role === "super admin"
 			const userId = (session?.user as any)?._id?.toString()
-			const isOwner = userId && event.ownerId?.toString() === userId
+			const isOwner = userId && isEventHost(event, userId)
 			if (!isAdmin && !isOwner) {
 				return { props: { event: "", pendingApproval: true } }
 			}

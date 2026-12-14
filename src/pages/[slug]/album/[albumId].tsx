@@ -1,3 +1,4 @@
+import { coHostIdStrings, isEventHost } from "@/lib/event-hosts"
 import React, { useCallback, useEffect, useMemo, useState } from "react"
 import { eventAlbumPath, eventAlbumUrl, eventPath, findEventByPreviousSlug, withQuery } from "@/lib/event-slug"
 import { ALBUM_DESCRIPTION_LIMIT, ALBUM_TITLE_LIMIT, albumFieldCounter, albumFieldRefusal } from "@/lib/album-field-limits"
@@ -210,7 +211,7 @@ export default function AlbumPage(props: Props) {
 
 function AlbumPhotoTourPage({ album: albumJson, event: eventJson }: { album: string; event: string }) {
 	const album = useMemo(() => JSON.parse(albumJson) as Album, [albumJson])
-	const event = useMemo(() => JSON.parse(eventJson) as { _id: string; name: string; slug: string; ownerId?: string }, [eventJson])
+	const event = useMemo(() => JSON.parse(eventJson) as { _id: string; name: string; slug: string; ownerId?: string; coHostIds?: string[] }, [eventJson])
 
 	const router = useRouter()
 	const toast = useToast()
@@ -260,7 +261,7 @@ function AlbumPhotoTourPage({ album: albumJson, event: eventJson }: { album: str
 	const role = (session?.user as any)?.role
 	const isAdmin = role === "admin" || role === "super admin"
 	const userId = (session?.user as any)?._id?.toString()
-	const canManage = isAdmin || (!!userId && event.ownerId === userId)
+	const canManage = isAdmin || (!!userId && isEventHost(event, userId))
 	// Tagging emails someone in your name, so it needs a real session — the name+email
 	// guest cookie is enough to view but not to tag.
 	const canTag = !!session
@@ -1271,8 +1272,8 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 		// Same resolution order as the event page: exact → case-insensitive → raw → ObjectId.
 		const escaped = slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 		let event: any =
-			(await Events.findOne({ slug, isDeleted: false }).select("_id name slug ownerId").lean()) ||
-			(await Events.findOne({ slug: { $regex: new RegExp(`^${escaped}$`, "i") }, isDeleted: false }).select("_id name slug ownerId").lean())
+			(await Events.findOne({ slug, isDeleted: false }).select("_id name slug ownerId coHostIds").lean()) ||
+			(await Events.findOne({ slug: { $regex: new RegExp(`^${escaped}$`, "i") }, isDeleted: false }).select("_id name slug ownerId coHostIds").lean())
 
 		// Retired slug — the event url changed after this album link was shared. Redirect to
 		// the current one rather than 404ing; same rule as the event page.
@@ -1289,7 +1290,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 		}
 
 		if (!event && /^[0-9a-f]{24}$/i.test(slug)) {
-			event = await Events.findOne({ _id: slug, isDeleted: false }).select("_id name slug ownerId").lean()
+			event = await Events.findOne({ _id: slug, isDeleted: false }).select("_id name slug ownerId coHostIds").lean()
 		}
 		if (!event) return { notFound: true }
 
@@ -1316,6 +1317,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 						name: event.name,
 						slug: event.slug,
 						ownerId: event.ownerId ? event.ownerId.toString() : null,
+						coHostIds: coHostIdStrings(event),
 					}),
 				},
 			}
@@ -1338,6 +1340,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 					name: event.name,
 					slug: event.slug,
 					ownerId: event.ownerId ? event.ownerId.toString() : null,
+					coHostIds: coHostIdStrings(event),
 				}),
 			},
 		}

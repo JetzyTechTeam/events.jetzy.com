@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { NextApiRequest, NextApiResponse } from "next"
 import { getServerSession } from "next-auth"
 import { Types } from "mongoose"
@@ -64,12 +65,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
 		const event: any = await Events.findOne(
 			{ _id: new Types.ObjectId(eventId), isDeleted: false },
-			{ ownerId: 1, "tickets._id": 1, "tickets.name": 1 },
+			{ ownerId: 1, coHostIds: 1, "tickets._id": 1, "tickets.name": 1 },
 		).lean()
 		if (!event) {
 			return sendResponse(res, null, "Event not found", false, ResCode.NOT_FOUND)
 		}
-		if (!isAdmin && event.ownerId?.toString() !== userId) {
+		if (!isAdmin && !isEventHost(event, userId)) {
 			return sendResponse(res, null, "Access denied. You can only view check-ins for your own events.", false, ResCode.FORBIDDEN)
 		}
 

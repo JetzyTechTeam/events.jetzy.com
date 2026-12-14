@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import type { NextApiRequest, NextApiResponse } from "next"
 import { bookingUnitPrice } from "@/lib/ticket-bid"
 import { getServerSession } from "next-auth"
@@ -70,7 +71,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 	if (!event) return sendResponse(res, null, "Event not found.", false, ResCode.NOT_FOUND)
 
 	// Ownership: admin OR owner of the event
-	if (!isAdmin && (event as any).ownerId?.toString() !== userId) {
+	if (!isAdmin && !isEventHost(event, userId)) {
 		return sendResponse(res, null, "Not authorized.", false, ResCode.FORBIDDEN)
 	}
 

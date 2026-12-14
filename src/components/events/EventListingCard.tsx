@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import React, { useMemo } from "react"
 import { LOCATION_TBA } from "@/lib/event-location"
 import { useRouter } from "next/router"
@@ -50,6 +51,7 @@ export interface EventCardItem {
 	privacy?: string
 	premiumEvent?: boolean
 	ownerId?: any
+	coHostIds?: any[]
 	createdAt?: any
 	/** All-time views. Stamped by the list endpoints for an admin only; absent for everyone else. */
 	totalViews?: number
@@ -79,7 +81,7 @@ export default function EventListingCard({ event, onClick, previewAsGuest = fals
 	// Owners manage their own events straight from the list, not just admins.
 	// Events created before `ownerId` existed have none, so their host sees no button.
 	const userId = (session?.user as any)?._id?.toString()
-	const ownsEvent = !!userId && event.ownerId?.toString() === userId
+	const ownsEvent = !!userId && isEventHost(event, userId)
 
 	const isAdmin = hasAdminRole && !previewAsGuest
 	const isOwner = ownsEvent && !previewAsGuest

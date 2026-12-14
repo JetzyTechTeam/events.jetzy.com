@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { Bookings } from "@/models/events/bookings";
 import { Events } from "@/models/events";
 import { NextApiRequest, NextApiResponse } from "next";
@@ -37,11 +38,11 @@ export default async function handler(
     const role = (session?.user as any)?.role
     const isAdmin = role === "admin" || role === "super admin"
 
-    const event = await Events.findById(eventId).select("_id ownerId")
+    const event = await Events.findById(eventId).select("_id ownerId coHostIds")
     if (!event) {
       return res.status(404).json({ message: "Event not found" });
     }
-    if (!isAdmin && (event as any).ownerId?.toString() !== userId) {
+    if (!isAdmin && !isEventHost(event, userId)) {
       return res.status(403).json({ message: "Not authorized to view bookings for this event" });
     }
 

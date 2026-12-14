@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -29,9 +30,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		let eventObjectId: mongoose.Types.ObjectId | null = null
 
 		if (eventIdParam) {
-			const event = await Events.findOne({ _id: eventIdParam, isDeleted: false }).select("ownerId").lean()
+			const event = await Events.findOne({ _id: eventIdParam, isDeleted: false }).select("ownerId coHostIds").lean()
 			if (!event) return sendResponse(res, null, "Event not found", false, ResCode.NOT_FOUND)
-			if (!isAdmin && (event as any).ownerId?.toString() !== userId) {
+			if (!isAdmin && !isEventHost(event, userId)) {
 				return sendResponse(res, null, "Forbidden", false, ResCode.FORBIDDEN)
 			}
 			eventObjectId = new mongoose.Types.ObjectId(eventIdParam)

@@ -2,6 +2,7 @@
 // event into `event.draftRevision` WITHOUT touching the live fields. The live event
 // only changes when the organizer presses Save/Update (which runs the normal update
 // route and clears this field). DELETE discards the shadow draft.
+import { isEventHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -45,7 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		const userRole = (session.user as any)?.role
 		const isAdmin = userRole === "admin" || userRole === "super admin"
 		const userId = (session.user as any)?._id?.toString()
-		if (!isAdmin && (event as any).ownerId?.toString() !== userId) {
+		if (!isAdmin && !isEventHost(event, userId)) {
 			return sendResponse(res, null, "Forbidden. You can only edit your own events.", false, ResCode.FORBIDDEN)
 		}
 

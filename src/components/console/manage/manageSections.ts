@@ -9,6 +9,7 @@ import {
 	CheckBadgeIcon,
 	PhotoIcon,
 	LinkIcon,
+	UserPlusIcon,
 } from "@heroicons/react/24/outline"
 
 export type ManageSectionKey =
@@ -21,6 +22,7 @@ export type ManageSectionKey =
 	| "blasts"
 	| "approvals"
 	| "photoRequests"
+	| "coHosts"
 
 export interface ManageSection {
 	key: ManageSectionKey
@@ -50,6 +52,8 @@ export function buildManageSections(hasApprovalTickets: boolean): ManageSection[
 		{ key: "blasts", label: "Blasts", icon: MegaphoneIcon },
 		hasApprovalTickets ? { key: "approvals", label: "Approvals", icon: CheckBadgeIcon } : null,
 		{ key: "photoRequests", label: "Photo Requests", icon: PhotoIcon },
+		// Last, so adding it shifted no existing tab index (2026-12-14).
+		{ key: "coHosts", label: "Co-hosts", icon: UserPlusIcon },
 	]
 	return ordered
 		.filter((s): s is Omit<ManageSection, "index"> => s !== null)

@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import dynamic from "next/dynamic"
 import DiscussionBoard from "@/components/events/DiscussionBoard"
@@ -277,7 +278,7 @@ export default function HostedEvents({ event, announcements = [] }: Props) {
 	// @ts-ignore
 	const hasAdminRole = session?.user?.role === "admin" || session?.user?.role === "super admin"
 	const userId = (session?.user as any)?._id?.toString()
-	const ownsEvent = !!userId && event?.ownerId?.toString() === userId
+	const ownsEvent = !!userId && isEventHost(event, userId)
 
 	// Kept unsuppressed: whether the bar itself should appear. For a visitor with no
 	// privileges the parameter changes nothing, and announcing a "preview" of the page they

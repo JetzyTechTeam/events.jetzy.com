@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -160,12 +161,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		}
 
 		const event = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false })
-			.select("_id ownerId images videos privacy datePoll status adminApprovalStatus")
+			.select("_id ownerId coHostIds images videos privacy datePoll status adminApprovalStatus")
 			.lean()
 		if (!event) {
 			return sendResponse(res, null, "Event not found", false, ResCode.NOT_FOUND)
 		}
-		if (!isAdmin && (event as any).ownerId?.toString() !== userId) {
+		if (!isAdmin && !isEventHost(event, userId)) {
 			return sendResponse(res, null, "Access denied. You can only edit your own events.", false, ResCode.FORBIDDEN)
 		}
 
@@ -353,7 +354,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		}
 
 		const updated = await Events.findByIdAndUpdate(eventId, updateDoc, { new: true })
-			.select("_id name desc benefits images videos mediaOrder location venueName entrance coordinates timezone startsOn endsOn hasStartTime hasEndTime interests requireApproval locationDisclosedAfterBooking showOnMobile premiumEvent capacity privacy adminApprovalStatus status slug ownerId")
+			.select("_id name desc benefits images videos mediaOrder location venueName entrance coordinates timezone startsOn endsOn hasStartTime hasEndTime interests requireApproval locationDisclosedAfterBooking showOnMobile premiumEvent capacity privacy adminApprovalStatus status slug ownerId coHostIds")
 			.lean()
 
 		// Private → public from the inline editor puts a published event into the review queue.

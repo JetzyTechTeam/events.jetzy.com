@@ -154,15 +154,39 @@ events/discussion-comments.ts, events/comments.ts, events/event-invitations.ts, 
 - `unauthorizedOnly(context)` → redirects authed users (admin→dashboard, user→home)
 - `isAuthorized(context)` → boolean
 
-### Ownership Check Pattern (copy-paste for new APIs)
+### Host Check (owner OR co-host) — `src/lib/event-hosts.ts` (2026-12-14)
+Never compare `ownerId` inline. Select `ownerId coHostIds` (`HOST_FIELDS` / `HOST_PROJECTION`) on
+the event query — a projection without `coHostIds` silently denies co-hosts.
 ```ts
-const userRole = (session.user as any)?.role
-const isAdmin = userRole === "admin" || userRole === "super admin"
-const userId = (session.user as any)?._id?.toString()
-if (!isAdmin && event.ownerId?.toString() !== userId) {
+import { isEventHost } from "@/lib/event-hosts"
+const event = await Events.findById(eventId).select("_id ownerId coHostIds").lean()
+if (!isAdmin && !isEventHost(event, userId)) {
   return sendResponse(res, null, "Forbidden.", false, ResCode.FORBIDDEN)
 }
 ```
+- `canManageEvent(event, userId, role)` = admin || owner || co-host. `canEditCoHosts` = admin ||
+  owner (delete event, add/remove co-hosts). Lists: `{ isDeleted: false, ...hostedByFilter(userId),
+  ...searchFilter }` — it's `$and`-wrapped so a search `$or` can't overwrite it.
+- Owner-only on purpose: `api/events/[eventId]/delete.ts`, `api/events/[eventId]/co-hosts.ts` writes.
+
+## Feature: Event co-hosts (2026-12-14)
+- `Events.coHostIds?: ObjectId[]` (no default; absent = none; shared collection, mobile ignores
+  it). Holds EVERY account id (`Users` + `EventUsers`) with the co-host's email — the session `_id`
+  comes from either collection depending on the sign-in path. Index:
+  `scripts/create-event-cohost-index.ts` (`{ coHostIds: 1 }`).
+- A co-host may do everything the owner can (edit, tickets, referral codes, marketing links,
+  blasts, approvals, check-in, waiting list, albums, analytics, discussion host badge, chat
+  posting, clone) EXCEPT delete the event and add/remove co-hosts. Max 10 (`MAX_CO_HOSTS`).
+- API `api/events/[eventId]/co-hosts.ts`: GET (any host/admin) → `{ owner, coHosts[{email,name,isYou}],
+  canEdit, isCoHost, max }`; POST `{ email }` (owner/admin) — existing account only (404 "Ask them
+  to sign up first"), refuses the owner's email, emails the co-host (`sendCoHostAdded`,
+  transactional); DELETE `{ email }` — owner/admin, or the co-host themselves ("Leave").
+- UI: Manage Event → **Co-hosts** tab (LAST in `manageSections`, deep link `?tab=co-hosts`),
+  `src/components/console/manage/CoHostsPanel.tsx`. Delete Event menu item hidden for a co-host
+  (`canDeleteEvent` prop). My Events lists co-hosted events with a **CO-HOST** chip
+  (`isCoHost` stamped in gSSP).
+- Booking / approval notification emails still go to the OWNER only; blast sender identity stays
+  the owner's.
 
 ### Roles (`src/types/const.ts`)
 - `Roles.USER` = `"user"`, `Roles.ADMIN` = `"admin"`

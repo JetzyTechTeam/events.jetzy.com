@@ -1,4 +1,5 @@
 "use client"
+import { canEditCoHosts, isEventHost } from "@/lib/event-hosts"
 import { stripHtml } from "@/utils/text";
 import { ticketBidFields } from "@/lib/ticket-bid"
 import { liveQuestionTicketIds, questionAppliesToAllTickets, questionAppliesToSelection } from "@/lib/question-ticket-scope"
@@ -139,6 +140,7 @@ import { AlbumPhotoRequests, albumPhotoRequestsQueryKey, fetchAlbumPhotoRequests
 import { buildManageSections, manageSectionIndex } from "@/components/console/manage/manageSections"
 import { ManageSectionSwitcher } from "@/components/console/manage/ManageSectionSwitcher"
 import { MobileSection } from "@/components/console/manage/MobileSection"
+import CoHostsPanel from "@/components/console/manage/CoHostsPanel"
 import { ManageMobileActionBar } from "@/components/console/manage/ManageMobileActionBar"
 import { ManageMobileSummary } from "@/components/console/manage/ManageMobileSummary"
 import { scheduleSummary, textSummary, countSummary } from "@/components/console/manage/sectionSummaries"
@@ -349,7 +351,7 @@ function ManageAccessDenied({ eventName }: { eventName?: string }) {
 	)
 }
 
-function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 0 }: any) {
+function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 0, canDeleteEvent: canDeleteEventProp }: any) {
 	const event = React.useMemo(() => JSON.parse(eventProp), [eventProp])
 
 	// A PUBLISHED event with an autosaved shadow draft ("draft 2"): seed the form from
@@ -389,6 +391,8 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 	const { data: session } = useSession()
 	const userRole = (session?.user as any)?.role
 	const isAdmin = userRole === "admin" || userRole === "super admin"
+	// Absent on old cached props = allow (the API still decides).
+	const canDeleteEvent = canDeleteEventProp !== false
 
 	// Public events await admin review before anyone else can open them, so outward-facing
 	// actions (invite, blast, share, check-in) stay hidden until approved.
@@ -425,6 +429,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 	const photoRequestsTabIndex = manageSectionIndex(manageSections, "photoRequests")
 	const blastsTabIndex = manageSectionIndex(manageSections, "blasts")
 	const marketingLinksTabIndex = manageSectionIndex(manageSections, "marketingLinks")
+	const coHostsTabIndex = manageSectionIndex(manageSections, "coHosts")
 
 	// Deep-link from the admin approval-request email opens the Approvals tab
 	useEffect(() => {
@@ -437,7 +442,10 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 		if (router.query.tab === "marketing-links") {
 			setTabIndex(marketingLinksTabIndex)
 		}
-	}, [router.query.tab, approvalsTabIndex, photoRequestsTabIndex, marketingLinksTabIndex])
+		if (router.query.tab === "co-hosts") {
+			setTabIndex(coHostsTabIndex)
+		}
+	}, [router.query.tab, approvalsTabIndex, photoRequestsTabIndex, marketingLinksTabIndex, coHostsTabIndex])
 
 	const { data: analytics } = useQuery({
 		queryKey: ["event-analytics", event._id],
@@ -1302,9 +1310,11 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 									<MenuItem bg="transparent" h="44px" _hover={{ bg: "#333" }} _focus={{ bg: "#333" }} isDisabled={isCloning} onClick={handleCloneEvent}>
 										{isCloning ? "Cloning…" : "Clone Event"}
 									</MenuItem>
-									<MenuItem bg="transparent" h="44px" color="#EC5E5E" _hover={{ bg: "#3A2222" }} _focus={{ bg: "#3A2222" }} onClick={onDeleteOpen}>
-										Delete Event
-									</MenuItem>
+									{canDeleteEvent && (
+										<MenuItem bg="transparent" h="44px" color="#EC5E5E" _hover={{ bg: "#3A2222" }} _focus={{ bg: "#3A2222" }} onClick={onDeleteOpen}>
+											Delete Event
+										</MenuItem>
+									)}
 								</MenuList>
 								</Portal>
 							</Menu>
@@ -1435,9 +1445,11 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 								<MenuItem bg="transparent" _hover={{ bg: "#333" }} _focus={{ bg: "#333" }} isDisabled={isCloning} onClick={handleCloneEvent}>
 									{isCloning ? "Cloning…" : "Clone Event"}
 								</MenuItem>
-								<MenuItem bg="transparent" color="#EC5E5E" _hover={{ bg: "#3A2222" }} _focus={{ bg: "#3A2222" }} onClick={onDeleteOpen}>
-									Delete Event
-								</MenuItem>
+								{canDeleteEvent && (
+									<MenuItem bg="transparent" color="#EC5E5E" _hover={{ bg: "#3A2222" }} _focus={{ bg: "#3A2222" }} onClick={onDeleteOpen}>
+										Delete Event
+									</MenuItem>
+								)}
 							</MenuList>
 						</Menu>
 						</div>
@@ -1490,7 +1502,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 				<Tabs variant="line" index={tabIndex} onChange={setTabIndex} mt={{ base: 3, md: 6 }}>
 					{/* Hidden on phones — `ManageSectionSwitcher` in the header stands in for it. Both
 					    render from `manageSections`, so the indices are the same list. Approvals is
-					    conditional and Photo Requests stays LAST; the TabPanels below must keep that
+					    conditional and Co-hosts stays LAST; the TabPanels below must keep that
 					    order. */}
 					<TabList display={{ base: "none", md: "flex" }} position="sticky" top="var(--console-header-h, 112px)" zIndex={20} bg="#0B0B0B" borderBottom="2px solid #9C9C9C" overflowX="auto" overflowY="hidden" sx={{ scrollbarWidth: "none", "::-webkit-scrollbar": { display: "none" }, "& > button": { flexShrink: 0 } }}>
 						{manageSections.map((section) => (
@@ -2349,6 +2361,11 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 						<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
 							<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
 								<AlbumPhotoRequests eventId={event._id} eventName={event.name} />
+							</div>
+						</TabPanel>
+						<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
+							<div className="md:bg-[#181818] rounded-xl p-0 md:p-3">
+								<CoHostsPanel eventId={String(event._id)} />
 							</div>
 						</TabPanel>
 					</TabPanels>
@@ -5059,7 +5076,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 	const role = session?.user?.role
 	const isAdmin = role === "admin" || role === "super admin"
 	const uid = (session?.user as any)?._id?.toString()
-	const isAuthorized = isAdmin || (event as any).ownerId?.toString() === uid
+	const isAuthorized = isAdmin || isEventHost(event, uid)
 
 	// Unauthorized users get only the event name (for the message) — no manage data
 	if (!isAuthorized) {
@@ -5082,6 +5099,8 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 			event: JSON.stringify(event),
 			isAuthorized: true,
 			pendingApprovalCount,
+			// Delete is owner-or-admin only; a co-host doesn't see it (the API refuses it too).
+			canDeleteEvent: canEditCoHosts(event, uid, role),
 		},
 	}
 }

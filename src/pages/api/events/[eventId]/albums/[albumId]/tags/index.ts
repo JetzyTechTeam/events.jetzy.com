@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -47,7 +48,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		const eventObjectId = new Types.ObjectId(eventId)
 		const albumObjectId = new Types.ObjectId(albumId)
 
-		const event = await Events.findOne({ _id: eventObjectId, isDeleted: false }).select("_id name slug ownerId").lean()
+		const event = await Events.findOne({ _id: eventObjectId, isDeleted: false }).select("_id name slug ownerId coHostIds").lean()
 		if (!event) {
 			return sendResponse(res, null, "Event not found", false, ResCode.NOT_FOUND)
 		}
@@ -65,7 +66,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			const userRole = (session?.user as any)?.role
 			const userId = (session?.user as any)?._id?.toString()
 			const canManage =
-				userRole === "admin" || userRole === "super admin" || (!!userId && (event as any).ownerId?.toString() === userId)
+				userRole === "admin" || userRole === "super admin" || (!!userId && isEventHost(event, userId))
 			const visible = tags.map((tag) => tagForViewer(tag as any, viewer.email, canManage))
 			return sendResponse(res, visible, "Tags retrieved successfully", true, ResCode.OK)
 		}

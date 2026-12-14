@@ -1,3 +1,4 @@
+import { hostedByFilter } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -45,7 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 				)
 			)
 			if (eventIds.length === 0) return sendResponse(res, null, "Forbidden", false, ResCode.FORBIDDEN)
-			const owned = await Events.countDocuments({ _id: { $in: eventIds }, ownerId: userId })
+			const owned = await Events.countDocuments({ _id: { $in: eventIds }, ...hostedByFilter(userId) })
 			if (owned === 0) return sendResponse(res, null, "Forbidden", false, ResCode.FORBIDDEN)
 		}
 

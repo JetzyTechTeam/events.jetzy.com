@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { Comments } from "@/models/events/comments";
 import { Events } from "@/models/events";
 import mongoose from "mongoose";
@@ -57,9 +58,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     let isEventOwner = false;
     if (!isAdmin && !isAuthor) {
       const event = await Events.findOne({ _id: new mongoose.Types.ObjectId(eventId), isDeleted: false })
-        .select("_id ownerId")
+        .select("_id ownerId coHostIds")
         .lean();
-      isEventOwner = !!event && (event as any).ownerId?.toString() === userId;
+      isEventOwner = !!event && isEventHost(event, userId);
     }
 
     if (!isAdmin && !isAuthor && !isEventOwner) {

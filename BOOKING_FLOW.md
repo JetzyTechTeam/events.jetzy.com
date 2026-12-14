@@ -170,13 +170,20 @@ Ticket **buying** stays on the web (§5.0). Everything else here is the app's jo
 User roles: `"user"`, `"admin"`, `"super admin"`. **Admin** below means `admin` **or** `super
 admin`.
 
-**Host** means a non-admin user who **owns the event**: `String(event.ownerId) === String(user._id)`.
-An event with no `ownerId` (created before ownership existed) is manageable by **admins only**.
+**Host** means a non-admin user who **owns OR co-hosts the event** (co-hosts added 2026-12-14):
+`String(event.ownerId) === String(user._id)` **or** `event.coHostIds` contains `user._id`.
+`coHostIds` is optional (absent = no co-hosts) and holds every account id — `Users` and
+`EventUsers` — under the co-host's email. On the web the one check is `isEventHost` /
+`canManageEvent` in `src/lib/event-hosts.ts`. An event with no `ownerId` (created before ownership
+existed) and no co-hosts is manageable by **admins only**.
+
+A co-host has every host right in the table below. Only the **owner or an admin** may delete the
+event or add/remove co-hosts (a co-host may remove themselves).
 
 **Guest / booker** is whoever the booking belongs to: `booking.bookerUserId === user._id`, **or**
 `booking.customerEmail` equals the user's email case-insensitively. (`src/lib/booking-identity.ts`)
 
-| Action | Guest (booker) | Host (own events only) | Admin (any event) |
+| Action | Guest (booker) | Host (own or co-hosted events) | Admin (any event) |
 |---|---|---|---|
 | Book a ticket (login optional) | ✅ | ✅ | ✅ |
 | See their own bookings | ✅ | ✅ | ✅ |
@@ -196,15 +203,17 @@ An event with no `ownerId` (created before ownership existed) is manageable by *
 The booking rules are **identical for host and admin** on an event they may manage. The only
 differences:
 
-- **Scope:** an admin may act on every event; a host only on events they own. Every host
-  endpoint MUST load the event and check ownership **before** doing anything else (and before any
-  Stripe call). Reference block, used in ~38 web routes:
+- **Scope:** an admin may act on every event; a host only on events they own or co-host. Every
+  host endpoint MUST load the event (with `ownerId` AND `coHostIds`) and check **before** doing
+  anything else (and before any Stripe call). Reference block:
   ```ts
   const isAdmin = role === "admin" || role === "super admin"
-  if (!isAdmin && String(event.ownerId) !== String(user._id)) return 403
+  const isHost = String(event.ownerId) === String(user._id) ||
+    (event.coHostIds || []).some((id) => String(id) === String(user._id))
+  if (!isAdmin && !isHost) return 403
   ```
-- **Notifications** route differently (§12): on a host-owned event the host is told; on an
-  admin-owned event the Jetzy inbox is.
+- **Notifications** route differently (§12): on a host-owned event the host (the OWNER — co-hosts
+  are not emailed about bookings) is told; on an admin-owned event the Jetzy inbox is.
 - **Audit fields** record who acted: `"admin"` or `"host"` (§3).
 - Only admins see or set membership options on tickets (ticket form; `TICKET_SCHEMA.md` §6).
 

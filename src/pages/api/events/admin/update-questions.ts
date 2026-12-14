@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -38,7 +39,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (session.user.role !== Roles.ADMIN && session.user.role !== Roles.SUPER_ADMIN) {
             // Also allow the event host to update their own event's questions
             // @ts-ignore
-            if (!event || event.ownerId?.toString() !== session.user._id?.toString()) {
+            if (!event || !isEventHost(event, session.user._id)) {
                 return sendResponse(res, null, "Unauthorized.", false, ResCode.FORBIDDEN)
             }
         }
