@@ -139,6 +139,8 @@ export interface IEvent extends IBaseModelProps {
 	coHostIds?: any[];
 	coHostEmails?: string[];
 	coHostRoles?: { email: string; role: string; permissions?: string[] }[];
+	/** Hide co-hosts from the event page's "Hosted By". Absent = shown. */
+	hideCoHosts?: boolean;
 	host?: {
 		name?: string;
 		email?: string;

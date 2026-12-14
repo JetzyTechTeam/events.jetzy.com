@@ -2,7 +2,7 @@ import React, { useState } from "react"
 import axios from "axios"
 import { useRouter } from "next/router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Badge, Box, Button, Checkbox, Flex, Input, Select, SimpleGrid, Spinner, Text } from "@chakra-ui/react"
+import { Badge, Box, Button, Checkbox, Flex, Input, Select, SimpleGrid, Spinner, Switch, Text } from "@chakra-ui/react"
 import { FiEdit2, FiLogOut, FiTrash2, FiUserPlus } from "react-icons/fi"
 import { Error as ToastError, Success } from "@/lib/_toaster"
 import {
@@ -41,6 +41,8 @@ type CoHostData = {
 	isCoHost: boolean
 	max: number
 	myPermissions: "all" | HostPermission[]
+	/** Co-hosts left out of "Hosted By" on the event page. */
+	hideCoHosts: boolean
 }
 
 const inputProps = {
@@ -143,6 +145,7 @@ export default function CoHostsPanel({ eventId }: { eventId: string }) {
 	const [editRole, setEditRole] = useState<CoHostRoleKey>(DEFAULT_CO_HOST_ROLE)
 	const [editPerms, setEditPerms] = useState<HostPermission[]>([])
 	const [savingRole, setSavingRole] = useState(false)
+	const [savingShow, setSavingShow] = useState(false)
 
 	const { data, isLoading, isError } = useQuery({
 		queryKey,
@@ -193,6 +196,20 @@ export default function CoHostsPanel({ eventId }: { eventId: string }) {
 			ToastError(apiError(err, "Couldn't change this co-host's access."))
 		} finally {
 			setSavingRole(false)
+		}
+	}
+
+	// "Hosted By" on the event page: list the co-hosts beside the owner, or the owner alone.
+	const setShowOnPage = async (show: boolean) => {
+		setSavingShow(true)
+		try {
+			const res = await axios.patch(`/api/events/${eventId}/co-hosts`, { hideCoHosts: !show })
+			queryClient.setQueryData(queryKey, res.data.data)
+			Success(res.data.message || "Saved.")
+		} catch (err: any) {
+			ToastError(apiError(err, "Couldn't save this setting."))
+		} finally {
+			setSavingShow(false)
 		}
 	}
 
@@ -433,6 +450,27 @@ export default function CoHostsPanel({ eventId }: { eventId: string }) {
 						</Text>
 					)}
 				</Box>
+			)}
+
+			{data.canEdit && (
+				<Flex bg="#101010" border="1px solid #2a2a2a" rounded="xl" p={4} align="center" justify="space-between" gap={4}>
+					<Box minW={0}>
+						<Text color="white" fontWeight="semibold">
+							Show co-hosts on the event page
+						</Text>
+						<Text color="gray.500" fontSize="xs" mt={0.5}>
+							Lists them under &quot;Hosted By&quot; beside you. Off = only the owner is shown. Their access doesn&apos;t change.
+						</Text>
+					</Box>
+					<Switch
+						colorScheme="orange"
+						isChecked={!data.hideCoHosts}
+						isDisabled={savingShow}
+						onChange={(e) => setShowOnPage(e.target.checked)}
+						aria-label="Show co-hosts on the event page"
+						flexShrink={0}
+					/>
+				</Flex>
 			)}
 
 			<Box bg="#101010" border="1px solid #2a2a2a" rounded="xl" overflow="hidden">

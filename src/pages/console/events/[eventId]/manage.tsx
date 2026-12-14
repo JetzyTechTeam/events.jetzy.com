@@ -4518,10 +4518,10 @@ function GuestsList({ eventId, event }: { eventId: string; event?: any }) {
 								<Th color="#9C9C9C">Name</Th>
 								<Th color="#9C9C9C">Booked At</Th>
 								<Th color="#9C9C9C">Email</Th>
+								<Th color="#9C9C9C">Amount Paid</Th>
 								<Th color="#9C9C9C">Type</Th>
 								<Th color="#9C9C9C">Status</Th>
 								<Th color="#9C9C9C">Ticket Type</Th>
-								<Th color="#9C9C9C">Amount Paid</Th>
 								<Th color="#9C9C9C">Invited At</Th>
 								<Th color="#9C9C9C">Check-In</Th>
 								<Th color="#9C9C9C"></Th>
@@ -4535,10 +4535,10 @@ function GuestsList({ eventId, event }: { eventId: string; event?: any }) {
 										<Td color="white" textDecoration={c.cancelled ? "line-through" : undefined}>{row.name || "—"}</Td>
 										<Td color="white" whiteSpace="nowrap">{formatBookedAt(c.booking)}</Td>
 										<Td color="white" textDecoration={c.cancelled ? "line-through" : undefined}>{row.email}</Td>
+										<Td color="white">{c.amount}</Td>
 										<Td>{c.type}</Td>
 										<Td color="white">{c.status}</Td>
 										<Td color="white">{formatBookingTickets(c.booking)}</Td>
-										<Td color="white">{c.amount}</Td>
 										<Td color="white">{row.invitedAt ? DateTime.fromISO(row.invitedAt).toLocaleString(DateTime.DATETIME_MED) : "—"}</Td>
 										<Td>{c.checkIn}</Td>
 										<Td>

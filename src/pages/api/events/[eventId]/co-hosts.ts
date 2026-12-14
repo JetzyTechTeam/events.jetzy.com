@@ -31,6 +31,8 @@ import { normalizeCoHostEmail } from "@/lib/event-hosts-server"
  *  POST   { email } — owner or admin: add that email as a co-host. Any email: with no account yet
  *                     it is an INVITE, which turns into access when they sign in with it.
  *  PATCH  { email, role, permissions? } — owner or admin: change a co-host's ROLE.
+ *  PATCH  { hideCoHosts: boolean } — owner or admin: list the co-hosts under "Hosted By" on the
+ *                     event page, or not (`publicEventHosts`). Access is unaffected either way.
  *  DELETE { email } — owner or admin removes anyone; a co-host may remove THEMSELVES (leave).
  *
  * ROLES: `coHostRoles[{ email, role, permissions }]`, keyed by lowercased email like
@@ -158,7 +160,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 	const role = (session.user as any)?.role
 	const sessionEmail = String(session.user?.email || "").trim().toLowerCase()
 
-	const loadEvent = () => Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }).select("_id name ownerId coHostIds coHostEmails coHostRoles").lean<any>()
+	const loadEvent = () => Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }).select("_id name ownerId coHostIds coHostEmails coHostRoles hideCoHosts").lean<any>()
 
 	try {
 		const event = await loadEvent()
@@ -177,6 +179,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 					max: MAX_CO_HOSTS,
 					// What the CALLER may do: "all" (owner / admin) or their own modules.
 					myPermissions: hostPermissions(ev, session.user as any) ?? [],
+					// "Hosted By" on the event page lists the co-hosts unless this is true.
+					hideCoHosts: ev?.hideCoHosts === true,
 				},
 				message,
 				true,
@@ -185,6 +189,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		}
 
 		if (req.method === "GET") return respond(event, "Co-hosts.")
+
+		// The event page's "Hosted By" switch — no email in the body.
+		if (req.method === "PATCH" && typeof req.body?.hideCoHosts === "boolean" && !req.body?.email) {
+			if (!canEditCoHosts(event, userId, role)) {
+				return sendResponse(res, null, "Only the event owner or an admin can change this.", false, ResCode.FORBIDDEN)
+			}
+			const hide = req.body.hideCoHosts === true
+			await Events.updateOne({ _id: event._id }, hide ? { $set: { hideCoHosts: true } } : { $unset: { hideCoHosts: "" } })
+			return respond(await loadEvent(), hide ? "Co-hosts are hidden on the event page." : "Co-hosts are shown on the event page.")
+		}
 
 		const email = String(req.body?.email || "").trim()
 		if (!EMAIL_RE.test(email)) return sendResponse(res, null, "Enter a valid email address.", false, ResCode.BAD_REQUEST)
