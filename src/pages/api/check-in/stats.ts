@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { NextApiRequest, NextApiResponse } from "next"
 import { sendResponse } from "@/lib/helpers"
 import { ResCode } from "@/lib/responseCodes"
@@ -39,8 +40,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		}
 
 		if (!isAdmin) {
-			const event = await Events.findOne({ _id: new Types.ObjectId(eventId as string), isDeleted: false }, { ownerId: 1 }).lean()
-			if (!event || (event as any).ownerId?.toString() !== userId) {
+			const event = await Events.findOne({ _id: new Types.ObjectId(eventId as string), isDeleted: false }, { ownerId: 1, coHostIds: 1 }).lean()
+			if (!event || !isEventHost(event, userId)) {
 				return sendResponse(res, null, "Access denied. You can only view stats for your own events.", false, ResCode.FORBIDDEN)
 			}
 		}

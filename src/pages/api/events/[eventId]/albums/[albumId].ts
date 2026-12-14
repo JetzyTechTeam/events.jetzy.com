@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -49,13 +50,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		}
 
 		const eventObjectId = new Types.ObjectId(eventId)
-		const event = await Events.findOne({ _id: eventObjectId, isDeleted: false }).select("_id ownerId").lean()
+		const event = await Events.findOne({ _id: eventObjectId, isDeleted: false }).select("_id ownerId coHostIds").lean()
 		if (!event) {
 			return sendResponse(res, null, "Event not found", false, ResCode.NOT_FOUND)
 		}
 
 		// Both PUT and DELETE require admin OR owner
-		if (!isAdmin && (event as any).ownerId?.toString() !== userId) {
+		if (!isAdmin && !isEventHost(event, userId)) {
 			return sendResponse(res, null, "Access denied. Only the event owner can manage albums.", false, ResCode.FORBIDDEN)
 		}
 

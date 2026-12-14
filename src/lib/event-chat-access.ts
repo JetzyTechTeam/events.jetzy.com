@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import crypto from "crypto"
 import { Types } from "mongoose"
 
@@ -26,9 +27,9 @@ export async function chatPostAllowed(session: SessionLike, eventId: string): Pr
 	if (role === "admin" || role === "super admin") return { canPost: true, reason: "admin" }
 
 	const { Events } = await import("@/models/events")
-	const event: any = await Events.findById(eventId).select("ownerId").lean()
+	const event: any = await Events.findById(eventId).select("ownerId coHostIds").lean()
 	const userId = String(user?._id || user?.id || "")
-	if (event?.ownerId && userId && String(event.ownerId) === userId) return { canPost: true, reason: "host" }
+	if (userId && isEventHost(event, userId)) return { canPost: true, reason: "host" }
 
 	const { buildBookerMatchClauses } = await import("@/lib/booking-identity")
 	const clauses = buildBookerMatchClauses(session as any)

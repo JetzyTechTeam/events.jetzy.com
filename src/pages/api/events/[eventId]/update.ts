@@ -1,4 +1,5 @@
 // Next.js API route support: https://nextjs.org/docs/api-routes/introduction
+import { isEventHost } from "@/lib/event-hosts"
 import { generateRandomId, sendResponse } from "@Jetzy/lib/helpers"
 import { bidSuggestedProblem } from "@/lib/ticket-bid"
 import { ResCode } from "@Jetzy/lib/responseCodes"
@@ -239,7 +240,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		const userRole = (session.user as any)?.role
 		const isAdmin = userRole === "admin" || userRole === "super admin"
 		const userId = (session.user as any)?._id?.toString()
-		if (!isAdmin && event.ownerId?.toString() !== userId) {
+		if (!isAdmin && !isEventHost(event, userId)) {
 			return sendResponse(res, null, "Forbidden. You can only edit your own events.", false, ResCode.FORBIDDEN)
 		}
 

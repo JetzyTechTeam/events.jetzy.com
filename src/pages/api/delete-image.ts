@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { sendResponse } from "@/lib/helpers"
 import { ResCode } from "@/lib/responseCodes"
 import { Events } from "@/models/events"
@@ -39,10 +40,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		const userId = (session.user as any)?._id?.toString()
 		const isAdmin = userRole === "admin" || userRole === "super admin"
 
-		const event = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }).select("_id ownerId").lean()
+		const event = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }).select("_id ownerId coHostIds").lean()
 		if (!event) return sendResponse(res, null, "Event not found", false, ResCode.NOT_FOUND)
 
-		if (!isAdmin && (event as any).ownerId?.toString() !== userId) {
+		if (!isAdmin && !isEventHost(event, userId)) {
 			return sendResponse(res, null, "Access denied. You can only edit your own events.", false, ResCode.FORBIDDEN)
 		}
 

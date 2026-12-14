@@ -1,4 +1,5 @@
 // Next.js API route support: https://nextjs.org/docs/api-routes/introduction
+import { isEventHost } from "@/lib/event-hosts"
 import { generateRandomId, sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -49,7 +50,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		const userRole = (session.user as any)?.role
 		const isAdmin = userRole === "admin" || userRole === "super admin"
 		const userId = (session.user as any)?._id?.toString()
-		if (!isAdmin && source.ownerId?.toString() !== userId) {
+		if (!isAdmin && !isEventHost(source, userId)) {
 			return sendResponse(res, null, "Forbidden. You can only clone your own events.", false, ResCode.FORBIDDEN)
 		}
 

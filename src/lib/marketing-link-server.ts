@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { Types } from "mongoose"
 import { marketingLinkUrl, normalizeMarketingTag } from "@/lib/marketing-link"
 
@@ -140,12 +141,12 @@ export async function loadManagedEventForMarketing(
 		return null
 	}
 	const { Events } = await import("@/models/events")
-	const event = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }).select("slug ownerId").lean()
+	const event = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }).select("slug ownerId coHostIds").lean()
 	if (!event) {
 		sendResponse(res, null, "Event not found", false, ResCode.NOT_FOUND)
 		return null
 	}
-	if (!isAdmin && (event as any).ownerId?.toString() !== userId) {
+	if (!isAdmin && !isEventHost(event, userId)) {
 		sendResponse(res, null, "Access denied. Only the event owner can manage marketing links.", false, ResCode.FORBIDDEN)
 		return null
 	}

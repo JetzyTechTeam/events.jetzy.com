@@ -1,3 +1,4 @@
+import { hostedByFilter } from "@/lib/event-hosts"
 import ConsoleLayout from "@/components/layout/ConsoleLayout"
 import { authorizedOnly } from "@/lib/authSession"
 import { Events } from "@/models/events"
@@ -134,7 +135,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 	const userRole = (serverSession?.user as any)?.role
 	const userId = (serverSession?.user as any)?._id
 	const isAdmin = userRole === "admin" || userRole === "super admin"
-	const ownerFilter = isAdmin ? {} : { ownerId: userId }
+	const ownerFilter = isAdmin ? {} : hostedByFilter(userId)
 
 	//pagination
 	const limit = 10

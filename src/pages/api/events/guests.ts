@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { sendResponse } from "@/lib/helpers";
 import { ResCode } from "@/lib/responseCodes";
 import { NextApiRequest, NextApiResponse } from "next";
@@ -44,9 +45,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const userId = (session?.user as any)?._id?.toString();
     if (!userId) return sendResponse(res, null, "Not authenticated", false, ResCode.UNAUTHORIZED);
     const isAdmin = userRole === "admin" || userRole === "super admin";
-    const event = await Events.findById(eventId).select("ownerId").lean();
+    const event = await Events.findById(eventId).select("ownerId coHostIds").lean();
     if (!event) return sendResponse(res, null, "Event not found", false, ResCode.NOT_FOUND);
-    if (!isAdmin && (event as any).ownerId?.toString() !== userId) {
+    if (!isAdmin && !isEventHost(event, userId)) {
       return sendResponse(res, null, "Not authorized", false, ResCode.FORBIDDEN);
     }
 

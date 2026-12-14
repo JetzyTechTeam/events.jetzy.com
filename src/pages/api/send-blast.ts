@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { EventInvitation } from "@/models/events/event-invitations";
 import { Bookings } from "@/models/events/bookings";
 import { Blasts } from "@/models/events/blast";
@@ -113,13 +114,13 @@ export default async function sendBlast(req: NextApiRequest, res: NextApiRespons
   // on event state, not on the caller's role.
   const eventDoc = await Events.findOne(
     { _id: new mongoose.Types.ObjectId(event._id), isDeleted: false },
-    { ownerId: 1, privacy: 1, adminApprovalStatus: 1, slug: 1 },
+    { ownerId: 1, coHostIds: 1, privacy: 1, adminApprovalStatus: 1, slug: 1 },
   ).lean();
   if (!eventDoc) {
     return res.status(404).json({ error: "Event not found." });
   }
 
-  if (!isAdmin && (eventDoc as any).ownerId?.toString() !== userId) {
+  if (!isAdmin && !isEventHost(eventDoc, userId)) {
     return res.status(403).json({ error: "Access denied. You can only send blasts for your own events." });
   }
 

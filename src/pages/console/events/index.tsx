@@ -1,3 +1,4 @@
+import { hostedByFilter, isEventCoHost, isEventOwner } from "@/lib/event-hosts"
 import { DateTimeSVG, LocationSVG } from "@/assets/icons"
 import { LOCATION_TBA } from "@/lib/event-location"
 import { eventPath } from "@/lib/event-slug"
@@ -472,6 +473,12 @@ const ListingCard = (props: IEvent & { onEventRemoved: (id: string) => void; isE
 								PRIVATE
 							</span>
 						)}
+						{/* Stamped server-side for a non-admin who co-hosts (doesn't own) this event. */}
+						{(event as any).isCoHost && (
+							<span className="px-2 py-0.5 bg-[#1F2A3A] text-[#8EC5FF] border border-[#3B6EA8] text-xs rounded-full font-medium">
+								CO-HOST
+							</span>
+						)}
 					</div>
 
 					{/* TIME ROW */}
@@ -639,7 +646,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 	const userRole = (serverSession?.user as any)?.role
 	const userId = (serverSession?.user as any)?._id
 	const isAdmin = userRole === "admin" || userRole === "super admin"
-	const ownerFilter = isAdmin ? {} : { ownerId: userId }
+	const ownerFilter = isAdmin ? {} : hostedByFilter(userId)
 
 	const LIMIT = 20
 	// User input, and it indexes an array: `?page=abc` yielded NaN (slicing nothing) and
@@ -689,6 +696,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 		const eventData: any = event.toJSON()
 		eventData.timeStatus = getEventStatus(eventData)
 		eventData.isEnded = eventData.timeStatus === "past"
+		eventData.isCoHost = !isAdmin && isEventCoHost(eventData, userId) && !isEventOwner(eventData, userId)
 		allEventsMap.set(eventData._id.toString(), eventData)
 	})
 
@@ -699,6 +707,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 			const eventData: any = event.toJSON()
 			eventData.timeStatus = "past" // in the past by query definition
 			eventData.isEnded = true
+			eventData.isCoHost = !isAdmin && isEventCoHost(eventData, userId) && !isEventOwner(eventData, userId)
 			allEventsMap.set(eventId, eventData)
 		}
 	})

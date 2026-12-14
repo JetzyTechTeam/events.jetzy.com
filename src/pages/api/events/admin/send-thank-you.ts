@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -38,7 +39,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             return sendResponse(res, null, "Event not found.", false, ResCode.NOT_FOUND)
         }
 
-        if (!isAdmin && event.ownerId?.toString() !== userId) {
+        if (!isAdmin && !isEventHost(event, userId)) {
             return sendResponse(res, null, "Access denied. You can only send emails for your own events.", false, ResCode.FORBIDDEN)
         }
 

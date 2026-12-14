@@ -4478,6 +4478,62 @@ export const sendEventApprovedByAdmin = async ({ email, firstName, event }: Even
 }
 
 /**
+ * Tells someone they were added as a co-host (2026-12-14, `api/events/[eventId]/co-hosts.ts`).
+ * TRANSACTIONAL — no unsubscribe. Best-effort: the co-host is added whether or not this sends.
+ */
+export const sendCoHostAdded = async ({
+	email,
+	firstName,
+	addedByName,
+	event,
+}: {
+	email: string
+	firstName?: string
+	addedByName?: string
+	event: { _id: any; name: string }
+}) => {
+	const baseUrl = process.env.NEXT_PUBLIC_URL
+	if (baseUrl?.includes("localhost")) {
+		console.log("[LOCALHOST MODE] sendCoHostAdded skipped - would send to:", email)
+		return
+	}
+	const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+	const name = firstName || email.split("@")[0]
+	const eventName = decodeHTMLEntities(event.name)
+	const by = (addedByName || "").trim()
+	const manageUrl = `${(baseUrl || "").replace(/\/+$/, "")}/console/events/${String(event._id)}/manage`
+
+	try {
+		await sendMail({
+			to: email,
+			from: mailFrom(),
+			subject: `You're now a co-host of "${eventName}"`,
+			html: wrapHtml(`
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+          <h1 style="color: #333; text-align: center;">You're a co-host</h1>
+          <p style="color: #333; line-height: 1.6;">Hi ${esc(name)},</p>
+          <p style="color: #333; line-height: 1.6;">
+            ${by ? `${esc(by)} added you` : "You've been added"} as a co-host of <strong>${esc(eventName)}</strong> on Jetzy.
+          </p>
+          <div style="background-color: #FFF4E8; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #F79432;">
+            <p style="color: #5A3200; margin: 0; line-height: 1.6;">
+              You can now edit the event, manage tickets and guests, approve bookings, check people in and send blasts. Sign in with this email address.
+            </p>
+          </div>
+          <p style="text-align: center; margin: 25px 0;">
+            <a href="${manageUrl}" style="background-color: #F79432; color: #000; padding: 12px 28px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">Manage the event</a>
+          </p>
+          <p style="color: #666; font-size: 13px; line-height: 1.6; text-align: center; word-break: break-all;">${manageUrl}</p>
+        </div>
+      `),
+			text: `Hi ${name},\n\n${by ? `${by} added you` : "You've been added"} as a co-host of "${eventName}" on Jetzy.\n\nYou can now edit the event, manage tickets and guests, approve bookings, check people in and send blasts. Sign in with this email address:\n${manageUrl}\n\n— Team Jetzy`,
+		})
+	} catch (error) {
+		console.error("Failed to send co-host email:", error)
+	}
+}
+
+/**
  * Tells ADMIN_SUPPORT_EMAIL that a host's public event is waiting for review — the
  * counterpart of `sendEventSubmittedForReview`, sent at the same moment. Without it the queue
  * is only discoverable by browsing the console. `replyTo` is the host, so answering the notice

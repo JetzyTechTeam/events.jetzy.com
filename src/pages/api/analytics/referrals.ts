@@ -1,3 +1,4 @@
+import { hostedByFilter } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -53,7 +54,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		// Owner scoping FIRST. An owner with no events gets an empty report, never everything.
 		let ownedEventIds: Types.ObjectId[] | null = null
 		if (!isAdmin) {
-			const owned = await Events.find({ ownerId: userId, isDeleted: false }).select("_id").lean()
+			const owned = await Events.find({ ...hostedByFilter(userId), isDeleted: false }).select("_id").lean()
 			ownedEventIds = owned.map((e: any) => e._id)
 			and.push({ eventId: { $in: ownedEventIds } })
 		}

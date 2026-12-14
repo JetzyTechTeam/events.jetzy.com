@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { NextApiRequest, NextApiResponse } from "next"
 import { syncBookingToEventChat } from "@/lib/event-chat-members"
 import { WaitingList } from "@/models/waitingList"
@@ -48,7 +49,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		}
 
 		// Ownership: admin OR owner of the event
-		if (!isAdmin && (event as any).ownerId?.toString() !== userId) {
+		if (!isAdmin && !isEventHost(event, userId)) {
 			return sendResponse(res, null, "Not authorized", false, ResCode.FORBIDDEN)
 		}
 

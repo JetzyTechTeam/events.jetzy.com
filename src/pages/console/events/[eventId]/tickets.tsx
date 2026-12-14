@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import EventTicketTable, { TicketsRowData } from "@/components/events/EventTicketTable"
 import ConsoleLayout from "@/components/layout/ConsoleLayout"
 import { authorizedOnly } from "@/lib/authSession"
@@ -53,7 +54,7 @@ export const getServerSideProps: GetServerSideProps<any, Params> = async (contex
 
 	// using event id, fetch event tickets from the database
 
-	const event = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }, "tickets name ownerId")
+	const event = await Events.findOne({ _id: new Types.ObjectId(eventId), isDeleted: false }, "tickets name ownerId coHostIds")
 	if (!event) {
 		return {
 			props: {
@@ -72,7 +73,7 @@ export const getServerSideProps: GetServerSideProps<any, Params> = async (contex
 	const role = (session?.user as any)?.role
 	const uid = (session?.user as any)?._id?.toString()
 	const isAdmin = role === "admin" || role === "super admin"
-	if (!isAdmin && (event as any).ownerId?.toString() !== uid) {
+	if (!isAdmin && !isEventHost(event, uid)) {
 		return {
 			props: {
 				tickets: null,

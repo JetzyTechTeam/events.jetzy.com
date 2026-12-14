@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -59,7 +60,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
 
         // Check if user is the host/owner
-        const isHost = (event.ownerId && event.ownerId.toString() === userId.toString())
+        const isHost = isEventHost(event, userId)
 
         // Create the reply as a new comment with parentCommentId set
         const newReply = await DiscussionComments.create({

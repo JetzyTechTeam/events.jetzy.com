@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import React from "react"
 import ConsoleLayout from "@/components/layout/ConsoleLayout"
 import CheckInPortal from "@/components/CheckInPortal"
@@ -51,7 +52,7 @@ export default function CheckInPage({ event }: CheckInPageProps) {
 	const role = (session?.user as any)?.role
 	const sessionUserId = (session?.user as any)?._id?.toString()
 	const isAdmin = role === "admin" || role === "super admin"
-	const canShowWalkInQR = isAdmin || (!!sessionUserId && eventData.ownerId?.toString() === sessionUserId)
+	const canShowWalkInQR = isAdmin || (!!sessionUserId && isEventHost(eventData, sessionUserId))
 	// A guest scanning must land on a page that will sell to them: not while the event awaits
 	// review (guests are bounced), not a draft, not once it has ended (tickets are hidden).
 	const salesOpen = !isPendingAdminApproval(eventData) && eventData.status !== "draft" && getEventStatus(eventData) !== "past"

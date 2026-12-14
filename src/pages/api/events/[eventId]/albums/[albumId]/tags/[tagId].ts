@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { sendResponse } from "@Jetzy/lib/helpers"
 import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
@@ -51,8 +52,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		const isAdmin = userRole === "admin" || userRole === "super admin"
 		const userId = (session?.user as any)?._id?.toString()
 
-		const event = await Events.findOne({ _id: eventObjectId, isDeleted: false }).select("_id ownerId").lean()
-		const isOwner = !!userId && (event as any)?.ownerId?.toString() === userId
+		const event = await Events.findOne({ _id: eventObjectId, isDeleted: false }).select("_id ownerId coHostIds").lean()
+		const isOwner = !!userId && isEventHost(event, userId)
 
 		const isTagger = tag.taggedByEmail === viewer.email
 		const isTagged = tag.personEmail === viewer.email

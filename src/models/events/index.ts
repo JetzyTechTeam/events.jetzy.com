@@ -383,6 +383,16 @@ const eventsSchema = new Schema<IEvent>(
 			required: false,
 			index: true,
 		},
+		// Co-hosts (2026-12-14): every account id (Users AND EventUsers) whose email was added as a
+		// co-host — a person's session id comes from either collection depending on how they sign
+		// in. Full manage rights except deleting the event / managing co-hosts. Read access through
+		// `src/lib/event-hosts.ts` only. No default: absent = no co-hosts (shared with mobile).
+		coHostIds: {
+			type: [Schema.Types.ObjectId],
+			ref: 'User',
+			required: false,
+			default: undefined,
+		},
 		interests: {
 			type: [Schema.Types.ObjectId],
 			required: false,

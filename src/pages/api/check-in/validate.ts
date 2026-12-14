@@ -1,3 +1,4 @@
+import { isEventHost } from "@/lib/event-hosts"
 import { NextApiRequest, NextApiResponse } from "next"
 import { sendResponse } from "@/lib/helpers"
 import { ResCode } from "@/lib/responseCodes"
@@ -43,7 +44,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			const event = await Events.findById(eventId).lean()
 			// @ts-ignore
 			const userId = (session.user as any)?._id?.toString()
-			if (!event || (event as any).ownerId?.toString() !== userId) {
+			if (!event || !isEventHost(event, userId)) {
 				return sendResponse(res, null, "Access denied. Admin or event owner only.", false, ResCode.FORBIDDEN)
 			}
 		}
