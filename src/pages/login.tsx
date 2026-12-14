@@ -33,6 +33,15 @@ export default function LoginPage() {
 
 	const { data: session, status } = useSession()
 
+	// How the CURRENT sign-in attempt was made. A password / Google / Apple sign-in is allowed to
+	// finish WITHOUT a Jetzy API token (NextAuth `authorize` carries on when the backend refuses),
+	// and such a session can't search or invite Jetzy users, open the hotel / Social portals, etc.
+	// So when one lands with no token we don't redirect: we ask for the email code, which always
+	// brings a real token (2026-12-14). A code or magic-link sign-in is never sent round again —
+	// a code sign-in during a backend outage has no token either, and must not loop.
+	const signInMethod = React.useRef<"password" | "google" | "apple" | "email_code" | "magic" | null>(null)
+	const [needsCodeStep, setNeedsCodeStep] = React.useState(false)
+
 	// The url callback to redirect user to after login
 	const { _cb } = navigation?.query
 
@@ -53,6 +62,19 @@ export default function LoginPage() {
 	React.useEffect(() => {
 		if (navigation.isReady && waitingForSession && status === 'authenticated' && session) {
 			const { eventId, magicToken } = navigation.query;
+
+			const method = signInMethod.current
+			const hasJetzyToken = !!(session as any)?.accessToken
+			if (!hasJetzyToken && (method === "password" || method === "google" || method === "apple")) {
+				console.warn(`[Login] ${method} sign-in finished without a Jetzy token — asking for the email code`)
+				setWaitingForSession(false)
+				setLoader(false)
+				setCodeEmail(session?.user?.email || "")
+				setCodeMode(true)
+				setNeedsCodeStep(true)
+				window.scrollTo({ top: 0 })
+				return
+			}
 			console.log('✅ Session established, checking redirect target...');
 
 			// @ts-ignore — `role` isn't on the NextAuth session type
@@ -82,6 +104,7 @@ export default function LoginPage() {
 			console.log('✨ [Login] Magic Token detected, attempting auto-login...');
 			setLoader(true);
 			setHasAttemptedMagicLink(true);
+			signInMethod.current = "magic";
 
 
 
@@ -115,6 +138,7 @@ export default function LoginPage() {
 
 	const handleSubmit = async (values: SignInFormData) => {
 		setLoader(true)
+		signInMethod.current = "password"
 
 
 		//  Process user login
@@ -167,6 +191,7 @@ export default function LoginPage() {
 
 	const handleGoogleLogin = async () => {
 		setLoader(true);
+		signInMethod.current = "google";
 		try {
 			const provider = new GoogleAuthProvider();
 			const result = await signInWithPopup(auth, provider);
@@ -207,6 +232,7 @@ export default function LoginPage() {
 
 	const handleAppleLogin = async () => {
 		setLoader(true);
+		signInMethod.current = "apple";
 		try {
 			const provider = new OAuthProvider('apple.com');
 			provider.addScope("email");
@@ -333,9 +359,20 @@ export default function LoginPage() {
 				<div className="mt-10 sm:mx-auto sm:w-full sm:max-w-sm bg-[#1E1E1E] p-3 rounded-lg">
 					{codeMode ? (
 						<>
+							{needsCodeStep && (
+								<div className="mb-4 rounded-lg border border-[#F79432]/40 bg-[#F79432]/10 p-3 text-sm leading-relaxed text-gray-200">
+									<p className="font-semibold text-white">One more step</p>
+									<p className="mt-1">
+										You&apos;re signed in, but we couldn&apos;t connect your account to the Jetzy app. Confirm your
+										email with a 6-digit code to finish — after that, everything works as usual.
+									</p>
+								</div>
+							)}
 							<EmailCodeSignIn
 								initialEmail={codeEmail}
-								onSignedIn={() => {
+								onSignedIn={({ method }) => {
+									signInMethod.current = method
+									setNeedsCodeStep(false)
 									setLoader(true)
 									setWaitingForSession(true)
 								}}

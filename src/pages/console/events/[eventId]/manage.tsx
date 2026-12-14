@@ -4740,6 +4740,10 @@ function InviteGuestsModal({ inviteGuestsModal, setInviteGuestsModal, event }: {
 	const [userQuery, setUserQuery] = useState("")
 	const [userResults, setUserResults] = useState<any[]>([])
 	const [searching, setSearching] = useState(false)
+	// The failure the Jetzy backend gave (e.g. an expired session) — shown in place of the
+	// results, never as "No users found". `searchedQuery` = what the shown results are FOR.
+	const [searchError, setSearchError] = useState("")
+	const [searchedQuery, setSearchedQuery] = useState("")
 	const [invitingIds, setInvitingIds] = useState<string[]>([])
 
 	const toast = useToast()
@@ -4795,14 +4799,19 @@ function InviteGuestsModal({ inviteGuestsModal, setInviteGuestsModal, event }: {
 		if (!userQuery.trim()) return
 		try {
 			setSearching(true)
+			setSearchError("")
 			const res = await axios.get(`/api/events/${event._id}/search-users`, {
 				params: { query: userQuery, page: 1, perPage: 20 },
 			})
 			const data = res.data
 			const docs = data?.data?.docs || data?.data?.users || data?.data?.data || data?.docs || data?.users || []
-			setUserResults(docs)
-		} catch (err) {
+			setUserResults(Array.isArray(docs) ? docs : [])
+			setSearchedQuery(userQuery.trim())
+		} catch (err: any) {
 			console.error(err)
+			setUserResults([])
+			setSearchedQuery(userQuery.trim())
+			setSearchError(err?.response?.data?.message || "Couldn't search Jetzy users. Check your connection and try again.")
 		} finally {
 			setSearching(false)
 		}
@@ -4819,16 +4828,20 @@ function InviteGuestsModal({ inviteGuestsModal, setInviteGuestsModal, event }: {
 			})
 
 			setUserResults(prev => prev.map(u => u._id === userId ? { ...u, isInvited: true } : u))
-			const { emailSent } = res.data?.data || {}
 			toast({
-				title: "Invitation sent!",
-				description: emailSent ? "Push notification and email sent." : "Push notification sent. Email not available for this user.",
+				title: res.data?.message || "Invitation sent!",
 				status: "success",
 				duration: 3000,
 				isClosable: true,
 			})
-		} catch (err) {
-			toast({ title: "Failed to send invitation.", status: "error", duration: 2000, isClosable: true })
+		} catch (err: any) {
+			toast({
+				title: "Invitation not sent",
+				description: err?.response?.data?.message || "Couldn't send the invitation. Please try again.",
+				status: "error",
+				duration: 6000,
+				isClosable: true,
+			})
 		} finally {
 			setInvitingIds(prev => prev.filter(id => id !== userId))
 		}
@@ -4843,6 +4856,8 @@ function InviteGuestsModal({ inviteGuestsModal, setInviteGuestsModal, event }: {
 			setEmailError("")
 			setUserQuery("")
 			setUserResults([])
+			setSearchError("")
+			setSearchedQuery("")
 			setInviteMode("email")
 		}
 	}, [inviteGuestsModal])
@@ -4969,8 +4984,10 @@ function InviteGuestsModal({ inviteGuestsModal, setInviteGuestsModal, event }: {
 								<Box maxH="320px" overflowY="auto" display="flex" flexDirection="column" gap={2}>
 									{searching ? (
 										<Text color="gray.400" textAlign="center" py={4}>Searching...</Text>
-									) : userResults.length === 0 && userQuery ? (
-										<Text color="gray.500" textAlign="center" py={4}>No users found</Text>
+									) : searchError ? (
+										<Text color="red.300" textAlign="center" py={4} px={2}>{searchError}</Text>
+									) : userResults.length === 0 && searchedQuery ? (
+										<Text color="gray.500" textAlign="center" py={4}>No users found for &ldquo;{searchedQuery}&rdquo;</Text>
 									) : userResults.length === 0 ? (
 										<Text color="gray.500" textAlign="center" py={4}>Search for Jetzy users to invite</Text>
 									) : (
