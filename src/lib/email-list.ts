@@ -66,6 +66,24 @@ export function parseEmailList(raw: unknown): ParsedEmailList {
 	return { emails, invalid }
 }
 
+/**
+ * Adds addresses (e.g. imported from a spreadsheet) to a typed list, keeping what was typed
+ * exactly as it is and skipping addresses it already holds.
+ */
+export function appendEmailsToList(text: string, emails: string[]): string {
+	const have = new Set(parseEmailList(text).emails)
+	const added: string[] = []
+	for (const email of emails) {
+		const key = guestEmailKey(String(email ?? ""))
+		if (!key || have.has(key)) continue
+		have.add(key)
+		added.push(key)
+	}
+	if (!added.length) return text
+	const typed = text.trim().replace(/[\s,;]+$/, "")
+	return [typed, added.join(", ")].filter(Boolean).join(", ")
+}
+
 /** "3 addresses" / "1 address". */
 export const emailCountLabel = (n: number) => `${n} ${n === 1 ? "address" : "addresses"}`
 

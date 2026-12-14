@@ -88,7 +88,7 @@ import BlastAttachmentPicker from "@/components/console/BlastAttachmentPicker"
 import BlastPreviewModal from "@/components/console/BlastPreviewModal"
 import EmailListInput, { emailListHasProblem } from "@/components/console/EmailListInput"
 import EmailBodyNotice from "@/components/console/EmailBodyNotice"
-import { BLAST_EXTRA_MAX, parseEmailList } from "@/lib/email-list"
+import { BLAST_EXTRA_MAX, appendEmailsToList, parseEmailList } from "@/lib/email-list"
 import type { BlastAttachment } from "@/lib/blast-attachments"
 import DatePicker from "@/components/form/DatePicker"
 import TimePicker from "@/components/form/TimePicker"
@@ -2658,7 +2658,11 @@ function SendBlastModal({ sendBlastModal, setSendBlastModal, event }: { sendBlas
 							</ChakraStack>
 						</CheckboxGroup>
 						<Box mb={2}>
-							<EmailListInput value={extraTo} onChange={setExtraTo} max={BLAST_EXTRA_MAX} help="Extra people to send this to, on top of the audience above — separate addresses with commas." />
+							<EmailListInput value={extraTo} onChange={setExtraTo} max={BLAST_EXTRA_MAX} help="Extra people to send this to, on top of the audience above — separate addresses with commas, or import a file." />
+							{/* No eventId: the panel's "already invited" check is about invitations, not blasts. */}
+							<Box mt={2}>
+								<GuestImportPanel onAdd={(guests: ImportedGuest[]) => setExtraTo((prev) => appendEmailsToList(prev, guests.map((g) => g.email)))} />
+							</Box>
 						</Box>
 						<h3 className="font-bold">Subject</h3>
 						<Input
@@ -3027,7 +3031,10 @@ function BlastsManager({ event, onOpenAdvanced }: { event: any; onOpenAdvanced: 
 				</Box>
 				<EmailBodyNotice html={message} />
 				<Box mb={3}>
-					<EmailListInput value={extraTo} onChange={setExtraTo} max={BLAST_EXTRA_MAX} help="Extra people to send this to, on top of your guests — separate addresses with commas." />
+					<EmailListInput value={extraTo} onChange={setExtraTo} max={BLAST_EXTRA_MAX} help="Extra people to send this to, on top of your guests — separate addresses with commas, or import a file." />
+					<Box mt={2}>
+						<GuestImportPanel onAdd={(guests: ImportedGuest[]) => setExtraTo((prev) => appendEmailsToList(prev, guests.map((g) => g.email)))} />
+					</Box>
 				</Box>
 				{sendResult && (
 					<Text fontSize="sm" mb={3} color={sendResult.type === "success" ? "#48BB78" : sendResult.type === "warning" ? "#F79432" : "#FC8181"}>
