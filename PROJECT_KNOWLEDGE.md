@@ -173,14 +173,23 @@ if (!isAdmin && !isEventHost(event, userId)) {
 - `Events.coHostIds?: ObjectId[]` (no default; absent = none; shared collection, mobile ignores
   it). Holds EVERY account id (`Users` + `EventUsers`) with the co-host's email — the session `_id`
   comes from either collection depending on the sign-in path. Index:
-  `scripts/create-event-cohost-index.ts` (`{ coHostIds: 1 }`).
+  `scripts/create-event-cohost-index.ts` (`{ coHostIds: 1 }`, `{ coHostEmails: 1 }`).
+- `Events.coHostEmails?: string[]` (lowercased, no default) — every email the owner added, with or
+  without an account. **Invites:** an email with no Jetzy account is stored here only; signing in
+  with it adds that account's id to `coHostIds` (`claimCoHostInvites` in
+  `src/lib/event-hosts-server.ts`, awaited in the NextAuth `jwt` callback on EVERY sign-in, so a
+  later second account under the same email joins too). The co-hosts GET also claims an invite
+  whose email has since got an account (signed up in the mobile app). Host checks read only
+  `coHostIds`. Removing a co-host pulls BOTH fields, or the next sign-in re-adds them.
 - A co-host may do everything the owner can (edit, tickets, referral codes, marketing links,
   blasts, approvals, check-in, waiting list, albums, analytics, discussion host badge, chat
   posting, clone) EXCEPT delete the event and add/remove co-hosts. Max 10 (`MAX_CO_HOSTS`).
-- API `api/events/[eventId]/co-hosts.ts`: GET (any host/admin) → `{ owner, coHosts[{email,name,isYou}],
-  canEdit, isCoHost, max }`; POST `{ email }` (owner/admin) — existing account only (404 "Ask them
-  to sign up first"), refuses the owner's email, emails the co-host (`sendCoHostAdded`,
-  transactional); DELETE `{ email }` — owner/admin, or the co-host themselves ("Leave").
+- API `api/events/[eventId]/co-hosts.ts`: GET (any host/admin) → `{ owner, coHosts[{email,name,isYou,pending?}],
+  canEdit, isCoHost, max }`; POST `{ email }` (owner/admin) — ANY email; refuses the owner's email;
+  emails them (`sendCoHostAdded`, transactional; `hasAccount: false` → "invited to co-host" with a
+  `/login?email=…&_cb=<manage>` link — the code step creates the account); max 10 counts invites
+  too. DELETE `{ email }` — owner/admin, or the co-host themselves ("Leave"); on an invite it is
+  "Cancel invite".
 - UI: Manage Event → **Co-hosts** tab (LAST in `manageSections`, deep link `?tab=co-hosts`),
   `src/components/console/manage/CoHostsPanel.tsx`. Delete Event menu item hidden for a co-host
   (`canDeleteEvent` prop). My Events lists co-hosted events with a **CO-HOST** chip

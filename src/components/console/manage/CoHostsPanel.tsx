@@ -9,12 +9,13 @@ import { Error as ToastError, Success } from "@/lib/_toaster"
 /**
  * Manage Event → Co-hosts (2026-12-14). API: `api/events/[eventId]/co-hosts.ts`.
  *
- * - Owner / admin: add by email (an existing Jetzy account only), remove anyone.
+ * - Owner / admin: add ANY email, remove anyone. An email with no Jetzy account yet is an
+ *   invite ("Invited" row) that becomes a co-host when they sign in with it.
  * - Co-host: read-only list, can "Leave" (removes themselves, then back to My Events).
  * - A co-host can do everything the owner can except delete the event or change co-hosts.
  */
 
-type Person = { email: string; name: string; isYou: boolean }
+type Person = { email: string; name: string; isYou: boolean; pending?: boolean }
 type CoHostData = { owner: Person | null; coHosts: Person[]; canEdit: boolean; isCoHost: boolean; max: number }
 
 const inputProps = {
@@ -64,7 +65,11 @@ export default function CoHostsPanel({ eventId }: { eventId: string }) {
 	const remove = async (person: Person) => {
 		const leaving = person.isYou
 		const ok = window.confirm(
-			leaving ? "Leave this event? You won't be able to manage it any more." : `Remove ${person.name} (${person.email}) as a co-host?`,
+			leaving
+				? "Leave this event? You won't be able to manage it any more."
+				: person.pending
+					? `Cancel the co-host invite for ${person.email}?`
+					: `Remove ${person.name} (${person.email}) as a co-host?`,
 		)
 		if (!ok) return
 		setRemoving(person.email)
@@ -76,7 +81,7 @@ export default function CoHostsPanel({ eventId }: { eventId: string }) {
 				return
 			}
 			queryClient.setQueryData(queryKey, res.data.data)
-			Success(res.data.message || "Co-host removed.")
+			Success(person.pending ? "Invite cancelled." : res.data.message || "Co-host removed.")
 		} catch (err: any) {
 			ToastError(apiError(err, "Couldn't remove this co-host."))
 		} finally {
@@ -136,14 +141,14 @@ export default function CoHostsPanel({ eventId }: { eventId: string }) {
 						fontSize="10px"
 						rounded="full"
 						px={2}
-						bg={label === "Owner" ? "rgba(247,148,50,0.15)" : "#2a2a2a"}
-						color={label === "Owner" ? "#F79432" : "gray.300"}
+						bg={label === "Owner" ? "rgba(247,148,50,0.15)" : person.pending ? "rgba(96,165,250,0.15)" : "#2a2a2a"}
+						color={label === "Owner" ? "#F79432" : person.pending ? "blue.300" : "gray.300"}
 					>
-						{label}
+						{person.pending ? "Invited" : label}
 					</Badge>
 				</Flex>
 				<Text color="gray.400" fontSize="sm" noOfLines={1} sx={{ overflowWrap: "anywhere" }}>
-					{person.email}
+					{person.pending ? "Waiting for them to sign up with this email" : person.email}
 				</Text>
 			</Box>
 			{label === "Co-host" && (data.canEdit || person.isYou) && (
@@ -158,7 +163,7 @@ export default function CoHostsPanel({ eventId }: { eventId: string }) {
 					onClick={() => remove(person)}
 					data-analytics-ignore=""
 				>
-					{person.isYou ? "Leave" : "Remove"}
+					{person.isYou ? "Leave" : person.pending ? "Cancel invite" : "Remove"}
 				</Button>
 			)}
 		</Flex>
@@ -189,7 +194,7 @@ export default function CoHostsPanel({ eventId }: { eventId: string }) {
 								setEmail(e.target.value)
 								if (error) setError("")
 							}}
-							placeholder="Their Jetzy account email"
+							placeholder="Their email address"
 							isDisabled={full}
 							{...inputProps}
 						/>
@@ -215,7 +220,7 @@ export default function CoHostsPanel({ eventId }: { eventId: string }) {
 						<Text color="gray.500" fontSize="xs" mt={2}>
 							{full
 								? `This event has the maximum of ${data.max} co-hosts.`
-								: "They need a Jetzy account with this email. We'll email them that they've been added."}
+								: "We'll email them. No Jetzy account yet? They get an invite and become a co-host once they sign up with this email."}
 						</Text>
 					)}
 				</Box>

@@ -6,6 +6,8 @@
  * - `events { coHostIds }` — My Events / bookings lists ask "events this user owns OR co-hosts"
  *   (`hostedByFilter` in src/lib/event-hosts.ts). `ownerId` is already indexed. Non-unique,
  *   multikey; sparse in practice (absent on almost every event).
+ * - `events { coHostEmails }` — every sign-in asks "which events invited this email as a co-host"
+ *   (`claimCoHostInvites` in src/lib/event-hosts-server.ts).
  *
  * `collection.createIndex`, never `syncIndexes()` — the mobile app and the admin portal share this
  * database, and syncIndexes drops anything they created.
@@ -28,6 +30,7 @@ async function run() {
 	await ensureDbConnected()
 
 	await Events.collection.createIndex({ coHostIds: 1 })
+	await Events.collection.createIndex({ coHostEmails: 1 })
 	console.log("events:", (await Events.collection.indexes()).map((i) => i.name).join(", "))
 
 	await Events.collection.conn.close()

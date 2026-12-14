@@ -393,6 +393,14 @@ const eventsSchema = new Schema<IEvent>(
 			required: false,
 			default: undefined,
 		},
+		// Every co-host EMAIL the owner added, lowercased — including people with no account yet.
+		// Signing in with one of these emails adds that account's id to `coHostIds`
+		// (`claimCoHostInvites` in src/lib/event-hosts-server.ts). No default.
+		coHostEmails: {
+			type: [String],
+			required: false,
+			default: undefined,
+		},
 		interests: {
 			type: [Schema.Types.ObjectId],
 			required: false,
