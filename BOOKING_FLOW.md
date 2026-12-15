@@ -1,5 +1,9 @@
 # Booking flow — complete contract for the mobile app (front-end + back-end)
 
+**2026-12-15 — buying a ticket now has its own handoff: `CHECKOUT_HANDOFF.md`.** It covers every
+ticket type and lets the app choose, per type, between the web checkout (§5.0) and a native one.
+Co-host permissions (per module, `canHost`) are in §2 below and `CHECKOUT_HANDOFF.md` §9.
+
 **Revision 3 — 2026-11-30.** Adds **bids** ("name your price") and **custom questions per
 ticket**. What changed for a booking: an optional **`bidAmount`** on the booking (read every
 booking's price through `bookingUnitPrice`), bid orders always take the approval-hold shape (B),
@@ -22,7 +26,7 @@ web: the same documents, the same statuses, the same Stripe calls, the same amou
 
 | Part | Built by |
 |---|---|
-| **Buying a ticket** — checkout, Stripe payment page, creating the booking, the booking webhooks | **The web. Not the app.** The app sends the buyer to our web page (§5.0) and reads the booking back from the database. §5 is here so you understand the documents it creates. |
+| **Buying a ticket** — checkout, Stripe payment page, creating the booking, the booking webhooks | **The web, or the app — the app decides per ticket type** (`CHECKOUT_HANDOFF.md` §0). Web: the app sends the buyer to our web page (§5.0) and reads the booking back. Native: the app's back-end follows `CHECKOUT_HANDOFF.md` §3. The booking webhooks stay on the web. |
 | Approve / approve fewer / reject (§7), edit (§8), cancel / delete (§9), waiting list (§10), check-in (§11), all the lists and screens (§13–14) | **The app** (front-end + back-end), following this document. |
 
 How to read it:
@@ -207,14 +211,18 @@ The booking rules are **identical for host and admin** on an event they may mana
 differences:
 
 - **Scope:** an admin may act on every event; a host only on events they own or co-host. Every
-  host endpoint MUST load the event (with `ownerId` AND `coHostIds`) and check **before** doing
-  anything else (and before any Stripe call). Reference block:
+  host endpoint MUST load the event (with `ownerId`, `coHostIds` AND `coHostRoles` — the last is
+  `select: false`, so name it) and check **before** doing anything else (and before any Stripe
+  call). The check is per MODULE (`canHost`, `src/lib/event-hosts.ts`) — port it:
   ```ts
-  const isAdmin = role === "admin" || role === "super admin"
-  const isHost = String(event.ownerId) === String(user._id) ||
-    (event.coHostIds || []).some((id) => String(id) === String(user._id))
-  if (!isAdmin && !isHost) return 403
+  // admin / owner → every module; co-host → only the modules in their role entry
+  // (coHostRoles, keyed by lowercased email); a co-host with NO entry → none (base access only)
+  if (!canHost(event, sessionUser /* { _id, email, role } */, "approvals")) return 403
   ```
+  Modules per action: approve / reject / edit a request → `approvals`; cancel or edit a booking →
+  `guests` **or** `approvals`; delete a booking, waiting list → `guests`; check-in → `checkIn`;
+  list an event's bookings → any of `guests`, `approvals`, `questions`, `sales`, `details`,
+  `tickets`. Full list and presets: `CHECKOUT_HANDOFF.md` §9.
 - **Notifications** route differently (§12): on a host-owned event the host (the OWNER — co-hosts
   are not emailed about bookings) is told; on an admin-owned event the Jetzy inbox is.
 - **Audit fields** record who acted: `"admin"` or `"host"` (§3).
@@ -512,8 +520,9 @@ The edit and approval helpers are in §7.6 and §8.6.
 
 ## 5. Checkout — creating a booking
 
-> **The app does NOT build this section.** Ticket buying happens on our web app. Read §5.0 for the
-> handoff; §5.1–5.5 describe what the web does, so you know what the bookings you read look like.
+> **Web or native — the app decides per ticket type** (`CHECKOUT_HANDOFF.md`). §5.0 is the web
+> handoff; §5.1–5.5 describe what the web does, which is also what a native checkout must
+> reproduce (`CHECKOUT_HANDOFF.md` §3).
 
 ### 5.0 Sending a buyer from the app to the web, and back
 
