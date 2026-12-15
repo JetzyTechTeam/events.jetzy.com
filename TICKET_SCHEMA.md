@@ -91,7 +91,7 @@ completeness so the two implementations can still be diffed end to end.
 |---|---|---|
 | Host/admin **creates, edits, deletes** tickets (the ticket form) | **the app** | §1–§6a, §10, §4a |
 | **Shows** tickets to a buyer: price, sold out / last one, membership disclosure | **the app** | §10–§11, §14 |
-| **Buys** a ticket: checkout, Stripe, the booking | **the web** — the app opens `events.jetzy.com/<slug>?src=app` | `BOOKING_FLOW.md` §5.0; §7 / §7a here are reference only |
+| **Buys** a ticket: checkout, Stripe, the booking | **the web or the app, per ticket type** (2026-12-15) — web: the app opens `events.jetzy.com/<slug>?src=app`; native: the app's back-end | `CHECKOUT_HANDOFF.md`; `BOOKING_FLOW.md` §5.0; §7 / §7a here |
 | Everything after a booking exists (approve, edit, cancel, check-in…) | the app | `BOOKING_FLOW.md` |
 
 ### 0.2 What changed since Revision 5 (2026-09-24)
