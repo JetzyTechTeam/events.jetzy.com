@@ -2082,6 +2082,9 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 														<Switch name="showOnMobile" isChecked={values.showOnMobile} colorScheme="orange" onChange={() => setFieldValue("showOnMobile", !values.showOnMobile)} />
 													</Flex>
 													</MobileSection>
+													{/* Tickets & pricing is its own co-host module: a co-host without it doesn't see the
+													    ticket editor at all (update.ts keeps the stored tickets for them anyway). */}
+													{canEditTickets && (
 													<MobileSection
 														title="Tickets"
 														summary={`${countSummary(values.tickets.length, "ticket type")} · ${Array.from(ticketSalesSummary.values()).reduce((n, t) => n + t.sold, 0)} sold`}
@@ -2183,6 +2186,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 														)}
 													</FieldArray>
 													</MobileSection>
+													)}
 												</Box>
 
 												{/* Status (kept) — the top one is enough on a phone */}
