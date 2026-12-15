@@ -40,9 +40,15 @@ type Props = {
 	onDeleteSuccess?: () => void
 	onCancelSuccess?: () => void
 	onEditSuccess?: () => void
+	/**
+	 * False for a co-host without "Sales & revenue": no Amount column (table, cards, export) and
+	 * no dollar figure on the payment badge. Cancel / Edit still state what is charged — the
+	 * host acting on a booking has to know.
+	 */
+	showAmounts?: boolean
 }
 
-const BookingTableComponent: React.FC<Props> = ({ rows, exportable, checkInMap, isAdmin, canManage, eventTickets, onDeleteSuccess, onCancelSuccess, onEditSuccess }) => {
+const BookingTableComponent: React.FC<Props> = ({ rows, exportable, checkInMap, isAdmin, canManage, eventTickets, onDeleteSuccess, onCancelSuccess, onEditSuccess, showAmounts = true }) => {
 	const [loading, setLoading] = useState(false)
 	const [deletingRef, setDeletingRef] = useState<string | null>(null)
 	const [cancellingRef, setCancellingRef] = useState<string | null>(null)
@@ -65,12 +71,12 @@ const BookingTableComponent: React.FC<Props> = ({ rows, exportable, checkInMap, 
 		setLocalRows(rows)
 	}, [rows])
 
-	const exportTableHeaders = ["Reference", "Event", "Amount", "Status", "Customer", "Tickets", "Check-in", "Date", "Marketing link"]
+	const exportTableHeaders = ["Reference", "Event", ...(showAmounts ? ["Amount"] : []), "Status", "Customer", "Tickets", "Check-in", "Date", "Marketing link"]
 
 	const exportTableData = exportable.map((row) => [
 		row.booking.bookingRef,
 		row.event.name,
-		row.booking.total.toLocaleString("en-US", { style: "currency", currency: "USD" }),
+		...(showAmounts ? [Number(row.booking.total ?? 0).toLocaleString("en-US", { style: "currency", currency: "USD" })] : []),
 		// Same three-way distinction the table draws — an export that says "failed" where
 		// the screen says "Expired" sends the host back to ask what it means.
 		deadBookingLabel(row.booking),
@@ -175,7 +181,7 @@ const BookingTableComponent: React.FC<Props> = ({ rows, exportable, checkInMap, 
 				{row.bookingRef}
 			</Button>
 		)
-		const amount = row.total.toLocaleString("en-US", { style: "currency", currency: "USD" })
+		const amount = showAmounts ? Number(row.total ?? 0).toLocaleString("en-US", { style: "currency", currency: "USD" }) : null
 		const status = (
 			<>
 				{deadKind ? (
@@ -190,7 +196,7 @@ const BookingTableComponent: React.FC<Props> = ({ rows, exportable, checkInMap, 
 		const payment = (
 			<>
 				{row.payment?.status
-					? <PaymentBadge booking={row} />
+					? <PaymentBadge booking={row} hideAmount={!showAmounts} />
 					: Number(row.total || 0) > 0
 						// Priced but no payment record — not the same thing as free.
 						? <Text color="#9C9C9C">Not recorded</Text>
@@ -325,7 +331,7 @@ const BookingTableComponent: React.FC<Props> = ({ rows, exportable, checkInMap, 
 									<Box flexShrink={0}>{c.status}</Box>
 								</Flex>
 								<Flex mt={3} gap={3} align="center" wrap="wrap" fontSize="13px">
-									<Text color="white" fontWeight={700} fontSize="15px">{c.amount}</Text>
+									{showAmounts && <Text color="white" fontWeight={700} fontSize="15px">{c.amount}</Text>}
 									<Box>{c.payment}</Box>
 								</Flex>
 								<Flex mt={2} gap={2} align="center" wrap="wrap">
@@ -363,7 +369,7 @@ const BookingTableComponent: React.FC<Props> = ({ rows, exportable, checkInMap, 
 					<Thead>
 						<Tr>
 							<Th>Reference</Th>
-							<Th>Amount</Th>
+							{showAmounts && <Th>Amount</Th>}
 							<Th>Status</Th>
 							<Th>Payment</Th>
 							<Th>Customer</Th>
@@ -378,7 +384,7 @@ const BookingTableComponent: React.FC<Props> = ({ rows, exportable, checkInMap, 
 							return (
 								<Tr key={row._id.toString()} opacity={c.cancelled ? 0.55 : 1}>
 									<Td fontWeight={"bold"}>{c.reference}</Td>
-									<Td>{c.amount}</Td>
+									{showAmounts && <Td>{c.amount}</Td>}
 									<Td>{c.status}</Td>
 									<Td>{c.payment}</Td>
 									<Td>{c.customer}</Td>
