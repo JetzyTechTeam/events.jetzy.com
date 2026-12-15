@@ -16,7 +16,6 @@ import { signOut, useSession } from "next-auth/react";
 import { ROUTES } from "@/configs/routes";
 import { useAppDispatch } from "@Jetzy/redux/stores";
 import { destroySession } from "@Jetzy/redux/reducers/appSlice";
-import { getUserSlug } from "@/lib/utils";
 import { usePremiumStatus } from "@/hooks/usePremiumStatus";
 import { usePremiumSubscriptionReturn } from "@/hooks/usePremiumSubscriptionReturn";
 import PremiumBadge from "@/components/premium/PremiumBadge";
@@ -261,10 +260,9 @@ const Navbar = ({ hideEventNav = false, hideMembershipCta = false, handlesPremiu
                   onClick={() => {
                     const userData = user as any;
                     const userId = userData?.id || userData?._id;
-                    const firstName = userData?.name?.split(" ")[0] || "";
-                    const lastName = userData?.name?.split(" ").slice(1).join(" ") || "";
-                    const slug = getUserSlug({ firstName, lastName, _id: userId });
-                    router.push(`/profile/${slug || userId}`);
+                    // By id: a name+id slug matched nobody when the session's name and id came
+                    // from two accounts under one email (same fix as ConsoleNavbar).
+                    router.push(`/profile/${userId}`);
                   }}
                 >
                   Share Profile
