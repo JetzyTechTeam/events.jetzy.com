@@ -2136,7 +2136,8 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 																				<Text fontWeight="bold" fontSize={{ base: "xl", md: "2xl" }} color="#F79432">${ticket.price}</Text>
 																				<Flex gap={2} wrap="wrap">
 																					<Badge colorScheme="purple" fontSize="0.75em" px={2} py={1} borderRadius="6px">{stats?.sold ?? 0} sold</Badge>
-																					<Badge colorScheme="green" fontSize="0.75em" px={2} py={1} borderRadius="6px">${(stats?.revenue ?? 0).toFixed(2)} collected</Badge>
+																					{/* Money is "Sales & revenue" — a co-host without it sees counts only. */}
+																					{can("sales") && <Badge colorScheme="green" fontSize="0.75em" px={2} py={1} borderRadius="6px">${(stats?.revenue ?? 0).toFixed(2)} collected</Badge>}
 																					{/* Without this, a fully comped ticket type reads "3 sold, $0.00
 																					    collected" and looks like a broken number rather than three
 																					    tickets deliberately given away. */}
@@ -2175,8 +2176,8 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 																		</Text>
 																		<Flex gap={2} wrap="wrap" mt={3}>
 																			<Badge colorScheme="purple" fontSize="0.75em" px={2} py={1} borderRadius="6px">{removedTicketSales.sold} sold</Badge>
-																			<Badge colorScheme="green" fontSize="0.75em" px={2} py={1} borderRadius="6px">${removedTicketSales.revenue.toFixed(2)} collected</Badge>
-																			{removedTicketSales.onHold > 0 && (
+																			{can("sales") && <Badge colorScheme="green" fontSize="0.75em" px={2} py={1} borderRadius="6px">${removedTicketSales.revenue.toFixed(2)} collected</Badge>}
+																			{can("sales") && removedTicketSales.onHold > 0 && (
 																				<Badge colorScheme="yellow" fontSize="0.75em" px={2} py={1} borderRadius="6px">${removedTicketSales.onHold.toFixed(2)} on hold</Badge>
 																			)}
 																		</Flex>
@@ -2387,7 +2388,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 							<TabPanel px={{ base: 0, md: 4 }} pt={{ base: 1, md: 4 }}>
 								{/* Guests list content goes here */}
 								<div className="md:bg-[#181818] rounded-xl p-0 md:p-3 flex flex-col gap-y-3">
-									<GuestsList eventId={event._id} event={event} />
+									<GuestsList eventId={event._id} event={event} canSeeSales={can("sales")} />
 								</div>
 							</TabPanel>
 						)}
@@ -3685,7 +3686,9 @@ function CustomQuestionsManager({ event }: { event: any }) {
 
 const GUESTS_PAGE_SIZE = 10
 
-function GuestsList({ eventId, event }: { eventId: string; event?: any }) {
+// `canSeeSales` false = a co-host without "Sales & revenue": no Amount Paid (table, cards, details,
+// CSV) and no "$ collected". Cancel / decline still state the money — acting on a booking needs it.
+function GuestsList({ eventId, event, canSeeSales = true }: { eventId: string; event?: any; canSeeSales?: boolean }) {
 	const [selectedGuest, setSelectedGuest] = useState<{ guest: any; booking: any; checkIn: any } | null>(null)
 	const [page, setPage] = useState(1)
 	const [deletingEmail, setDeletingEmail] = useState<string | null>(null)
@@ -3993,7 +3996,9 @@ function GuestsList({ eventId, event }: { eventId: string; event?: any }) {
 				]
 			})
 		})
-		const csv = [headers, ...rows].map(r => r.map(escapeCsv).join(',')).join('\n')
+		const amountCol = canSeeSales ? -1 : headers.indexOf('Amount Paid')
+		const keep = (r: any[]) => (amountCol < 0 ? r : r.filter((_, i) => i !== amountCol))
+		const csv = [headers, ...rows].map(r => keep(r).map(escapeCsv).join(',')).join('\n')
 		const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
 		const url = URL.createObjectURL(blob)
 		const link = document.createElement('a')
@@ -4404,7 +4409,7 @@ function GuestsList({ eventId, event }: { eventId: string; event?: any }) {
 						<>
 							<Text>·</Text>
 							<Badge colorScheme="purple" borderRadius="6px">{ticketStatsById[ticketTypeFilter]?.sold ?? 0} sold</Badge>
-							<Badge colorScheme="green" borderRadius="6px">${(ticketStatsById[ticketTypeFilter]?.revenue ?? 0).toFixed(2)} collected</Badge>
+							{canSeeSales && <Badge colorScheme="green" borderRadius="6px">${(ticketStatsById[ticketTypeFilter]?.revenue ?? 0).toFixed(2)} collected</Badge>}
 						</>
 					)}
 					{signedUpDuringEvent !== null && (
@@ -4455,8 +4460,8 @@ function GuestsList({ eventId, event }: { eventId: string; event?: any }) {
 								{c.booking && (
 									<Flex mt={3} gap={2} align="center" flexWrap="wrap" fontSize="13px" color="#D6D6D6">
 										{ticketsLabel && <Text>{ticketsLabel}</Text>}
-										{ticketsLabel && <Text color="#5A5D62">·</Text>}
-										<Box>{c.amount}</Box>
+										{ticketsLabel && canSeeSales && <Text color="#5A5D62">·</Text>}
+										{canSeeSales && <Box>{c.amount}</Box>}
 									</Flex>
 								)}
 								<Flex mt={2} gap={2} align="center" flexWrap="wrap">
@@ -4522,7 +4527,7 @@ function GuestsList({ eventId, event }: { eventId: string; event?: any }) {
 								<Th color="#9C9C9C">Name</Th>
 								<Th color="#9C9C9C">Booked At</Th>
 								<Th color="#9C9C9C">Email</Th>
-								<Th color="#9C9C9C">Amount Paid</Th>
+								{canSeeSales && <Th color="#9C9C9C">Amount Paid</Th>}
 								<Th color="#9C9C9C">Type</Th>
 								<Th color="#9C9C9C">Status</Th>
 								<Th color="#9C9C9C">Ticket Type</Th>
@@ -4539,7 +4544,7 @@ function GuestsList({ eventId, event }: { eventId: string; event?: any }) {
 										<Td color="white" textDecoration={c.cancelled ? "line-through" : undefined}>{row.name || "—"}</Td>
 										<Td color="white" whiteSpace="nowrap">{formatBookedAt(c.booking)}</Td>
 										<Td color="white" textDecoration={c.cancelled ? "line-through" : undefined}>{row.email}</Td>
-										<Td color="white">{c.amount}</Td>
+										{canSeeSales && <Td color="white">{c.amount}</Td>}
 										<Td>{c.type}</Td>
 										<Td color="white">{c.status}</Td>
 										<Td color="white">{formatBookingTickets(c.booking)}</Td>
@@ -4658,10 +4663,12 @@ function GuestsList({ eventId, event }: { eventId: string; event?: any }) {
 										<Text fontSize="xs" color="#9C9C9C">Ticket Type</Text>
 										<Text fontWeight="semibold">{formatBookingTickets(selectedGuest.booking)}</Text>
 									</Box>
+									{canSeeSales && (
 									<Box>
 										<Text fontSize="xs" color="#9C9C9C">Amount Paid</Text>
 										<Text fontWeight="semibold">{selectedGuest.booking ? `$${Number(selectedGuest.booking.total ?? 0).toFixed(2)}` : '—'}</Text>
 									</Box>
+									)}
 								</Flex>
 
 								{/* Questions — only those asked for this guest's tickets, plus any they answered

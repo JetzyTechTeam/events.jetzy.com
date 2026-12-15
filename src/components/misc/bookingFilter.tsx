@@ -6,9 +6,11 @@ import { blurOnWheel } from "@/lib/number-input"
 type Props = {
     eventId: string
     initialFilters: { status?: string; date?: string; search?: string; amount?:string; minTickets?:string; checkedIn?: string; }
+    /** False for a co-host without "Sales & revenue": no Min Amount filter (the server ignores it too). */
+    showAmount?: boolean
 }
 
-export default function BookingFilters({ eventId, initialFilters }: Props) {
+export default function BookingFilters({ eventId, initialFilters, showAmount = true }: Props) {
     const router = useRouter()
     const [status, setStatus] = useState(initialFilters.status|| "")
     const [search, setSearch] = useState(initialFilters.search ||"")
@@ -22,7 +24,7 @@ export default function BookingFilters({ eventId, initialFilters }: Props) {
         if (status) params.set("status", status);
         if (search) params.set("search", search.trim());
         if (date) params.set("date", date);
-        if (amount) params.set("amount", amount.trim());
+        if (amount && showAmount) params.set("amount", amount.trim());
         if (minTickets) params.set("minTickets", minTickets.trim());
         if (checkedIn) params.set("checkedIn", checkedIn);
 
@@ -48,12 +50,14 @@ export default function BookingFilters({ eventId, initialFilters }: Props) {
         } }}
     >
             <Input placeholder="Name or Email" value={search} onChange={(e) => setSearch(e.target.value)} width="350px"/>
+            {showAmount && (
             <Input
                 placeholder="Min Amount"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 width="175px"
             />
+            )}
             <Select placeholder="Status" value={status} onChange={(e) => setStatus(e.target.value)} width="150px" bg="#1a1a1a" color="white" borderColor="#444" _focus={{ borderColor: "#F79432" }} sx={{ option: { background: "#1a1a1a", color: "white" } }}>
                 <option value="confirmed" style={{ background: "#1a1a1a", color: "white" }}>Confirmed</option>
                 <option value="pending" style={{ background: "#1a1a1a", color: "white" }}>Pending</option>

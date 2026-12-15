@@ -37,9 +37,11 @@ type Props = {
   // Counted server-side and UNFILTERED, so the Approvals tab is right on the first paint and
   // doesn't vanish when the host narrows the table to, say, confirmed bookings only.
   pendingApprovalCount: number;
+  /** False for a co-host without "Sales & revenue": amounts are left out of the list and export. */
+  canSeeSales?: boolean;
 };
 
-export default function BookingsEventPage({ bookings, event, filters, exportable, checkInMap, isAdmin, pendingApprovalCount: initialPendingCount }: Props) {
+export default function BookingsEventPage({ bookings, event, filters, exportable, checkInMap, isAdmin, pendingApprovalCount: initialPendingCount, canSeeSales = true }: Props) {
   const router = useRouter()
   const [tabIndex, setTabIndex] = useState(0)
   // Judged from the SERVER count, not the live query: it is fixed for the life of the page, so
@@ -117,7 +119,7 @@ export default function BookingsEventPage({ bookings, event, filters, exportable
         </TabList>
         <TabPanels>
           <TabPanel px={0}>
-            <BookingFilters eventId={event._id} initialFilters={filters} />
+            <BookingFilters eventId={event._id} initialFilters={filters} showAmount={canSeeSales} />
 
             {/* The bordered 70vh scroll box is for the TABLE. On a phone the bookings are cards
                 and scroll with the page, so the box is desktop-only. */}
@@ -127,6 +129,7 @@ export default function BookingsEventPage({ bookings, event, filters, exportable
                 exportable={exportable}
                 checkInMap={checkInMap}
                 isAdmin={isAdmin}
+                showAmounts={canSeeSales}
                 // getServerSideProps already redirects anyone who is neither admin nor the
                 // event's owner, so everyone who reaches this page may manage these bookings.
                 canManage
@@ -196,6 +199,10 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (ctx) => {
   if (!isAdmin && !canHost(eventDoc, (serverSession as any)?.user, ["guests", "approvals"])) {
     return { redirect: { destination: '/console/bookings', permanent: false } }
   }
+  // "Sales & revenue" decides whether this host sees what each booking paid. Without it the
+  // Amount column, the Min Amount filter and the export's amounts are gone. The rows keep their
+  // money fields: Cancel and Edit must still say what is charged or released.
+  const canSeeSales = isAdmin || canHost(eventDoc, (serverSession as any)?.user, "sales")
 
   const filter: any = { eventId };
 
@@ -217,7 +224,7 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (ctx) => {
       { customerEmail: { $regex: searchRegex, $options: "i" } },
     ];
   }
-  if (amount && !isNaN(Number(amount))) {
+  if (canSeeSales && amount && !isNaN(Number(amount))) {
     filter.total = { $gte: Number(amount) };
   }
 
@@ -319,7 +326,14 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (ctx) => {
       });
       // `adjustedTickets` holds ObjectIds and the export doesn't use it — left out rather than
       // serialized, since this object is a prop as well.
-      const { adjustedTickets: _adjustedTickets, marketingLinkId: _marketingLinkId, ...bookingForExport } = b;
+      const { adjustedTickets: _adjustedTickets, marketingLinkId: _marketingLinkId, ...exportFields } = b;
+      // No sales access → no money in the export: the total goes, and the payment keeps its state only.
+      const bookingForExport = canSeeSales
+        ? exportFields
+        : (() => {
+          const { total: _total, payment, ...rest } = exportFields as any
+          return { ...rest, payment: payment?.status ? { status: payment.status } : null }
+        })();
       return {
         booking: {
           ...bookingForExport,
@@ -392,12 +406,13 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (ctx) => {
         status: (status as string) || "",
         date: (date as string) || "",
         search: (search as string) || "",
-        amount: (amount as string) || "",
+        amount: canSeeSales ? (amount as string) || "" : "",
         minTickets: (minTickets as string) || "",
         checkedIn: (checkedIn as string) || "",
       },
       isAdmin,
       pendingApprovalCount,
+      canSeeSales,
     },
   };
 };

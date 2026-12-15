@@ -34,9 +34,15 @@ export function HoldExpiry({ booking }: { booking: any }) {
 	)
 }
 
-/** What is happening with this booking's money, in one badge. */
-export function PaymentBadge({ booking }: { booking: any }) {
+/**
+ * What is happening with this booking's money, in one badge.
+ *
+ * `hideAmount`: a co-host without "Sales & revenue" sees the state ("On hold", "Charged") but
+ * no dollar figure, and a partial discount by its code only.
+ */
+export function PaymentBadge({ booking, hideAmount = false }: { booking: any; hideAmount?: boolean }) {
 	const payment = booking?.payment
+	const amountOr = (plain: string, suffix: string) => (hideAmount ? plain : `${money(payment.amount)} ${suffix}`)
 
 	// No payment record. Three different things land here and they must not look alike:
 	//
@@ -70,15 +76,15 @@ export function PaymentBadge({ booking }: { booking: any }) {
 			case "capturing":
 				return isHoldExpired(booking)
 					? <Badge colorScheme="red">Hold expired</Badge>
-					: <Badge colorScheme="orange">{money(payment.amount)} on hold</Badge>
+					: <Badge colorScheme="orange">{amountOr("On hold", "on hold")}</Badge>
 			case "captured":
-				return <Badge colorScheme="green">{money(payment.amount)} charged</Badge>
+				return <Badge colorScheme="green">{amountOr("Charged", "charged")}</Badge>
 			case "failed":
 				return <Badge colorScheme="red">Charge failed</Badge>
 			case "expired":
 				return <Badge colorScheme="red">Hold expired</Badge>
 			case "canceled":
-				return <Badge colorScheme="gray">{money(payment.amount)} released</Badge>
+				return <Badge colorScheme="gray">{amountOr("Released", "released")}</Badge>
 			default:
 				return <Text color="#9C9C9C">—</Text>
 		}
@@ -93,7 +99,11 @@ export function PaymentBadge({ booking }: { booking: any }) {
 	// "Free" alongside an amount on hold reads as a contradiction, and on a bundled order it
 	// isn't one: the TICKET was comped, and the held amount is the membership's first period.
 	// Saying "Ticket free" makes the two numbers agree.
-	const label = discount.comped ? `Ticket free${discount.code ? ` · ${discount.code}` : ""}` : discount.label
+	const label = discount.comped
+		? `Ticket free${discount.code ? ` · ${discount.code}` : ""}`
+		: hideAmount && discount.discounted
+			? (discount.code ? `Code · ${discount.code}` : "Discounted")
+			: discount.label
 
 	return (
 		<Box>
