@@ -4,6 +4,22 @@ import { ChevronDownIcon } from "@heroicons/react/24/outline"
 import { roboto } from "@/lib/fonts"
 
 /**
+ * Fields the viewer may not change (a co-host whose role doesn't cover them): a disabled fieldset,
+ * so the browser disables every input, select, switch and button inside, and no pointer input,
+ * because the rich-text editor, drop zones and drag-to-reorder aren't form controls.
+ * `display: contents` keeps the layout (and the phone `order`) exactly as it is. Not locked = no
+ * wrapper at all.
+ */
+export function LockedFields({ locked, children }: { locked?: boolean; children: React.ReactNode }) {
+	if (!locked) return <>{children}</>
+	return (
+		<Box as="fieldset" disabled display="contents" pointerEvents="none" aria-disabled sx={{ "& > *": { opacity: 0.6 } }}>
+			{children}
+		</Box>
+	)
+}
+
+/**
  * A collapsible card BELOW `md`, and nothing at all from `md` up.
  *
  * From `md` both wrappers are `display: contents`, so they generate no box: the children sit in
@@ -20,6 +36,7 @@ export function MobileSection({
 	summary,
 	defaultOpen = false,
 	order,
+	locked = false,
 	children,
 }: {
 	title: string
@@ -28,6 +45,8 @@ export function MobileSection({
 	defaultOpen?: boolean
 	/** Flex `order` on phones, where the Overview flattens into one column. */
 	order?: BoxProps["order"]
+	/** Body is view-only (see `LockedFields`); the phone header still opens and closes it. */
+	locked?: boolean
 	children: React.ReactNode
 }) {
 	const [open, setOpen] = useState(defaultOpen)
@@ -79,7 +98,7 @@ export function MobileSection({
 				// Scoped by media query because the selector still matches through `contents`.
 				sx={{ "@media screen and (max-width: 47.99em)": { "& > :last-child": { marginBottom: 0 } } }}
 			>
-				{children}
+				<LockedFields locked={locked}>{children}</LockedFields>
 			</Box>
 		</Box>
 	)

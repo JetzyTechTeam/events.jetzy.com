@@ -139,7 +139,7 @@ import { ApprovalRequests } from "@/components/console/ApprovalRequests"
 import { AlbumPhotoRequests, albumPhotoRequestsQueryKey, fetchAlbumPhotoRequests } from "@/components/console/AlbumPhotoRequests"
 import { buildManageSections, manageSectionIndex, SECTION_PERMISSION } from "@/components/console/manage/manageSections"
 import { ManageSectionSwitcher } from "@/components/console/manage/ManageSectionSwitcher"
-import { MobileSection } from "@/components/console/manage/MobileSection"
+import { MobileSection, LockedFields } from "@/components/console/manage/MobileSection"
 import CoHostsPanel from "@/components/console/manage/CoHostsPanel"
 import { ManageMobileActionBar } from "@/components/console/manage/ManageMobileActionBar"
 import { ManageMobileSummary } from "@/components/console/manage/ManageMobileSummary"
@@ -1466,6 +1466,9 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 						)}
 						{/* Analytics, Clone and Delete are occasional, and Delete is destructive — none
 						    of them belong beside the button the host presses every few minutes. */}
+						{/* Door staff / marketers get none of these items: an empty menu opened as a blank
+						    strip, so the button only shows when there is something in it. */}
+						{(isAdmin || canEditDetails || canDeleteEvent) && (
 						<Menu placement="bottom-end">
 							<MenuButton
 								as={IconButton}
@@ -1496,6 +1499,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 								)}
 							</MenuList>
 						</Menu>
+						)}
 						</div>
 					</div>
 					</>
@@ -1616,8 +1620,8 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 												</Text>
 												<Text className={roboto.className} color="#9C9C9C" fontSize="13px" lineHeight="1.4" mt={1}>
 													{canEditTickets
-														? "Your co-host role covers tickets and pricing. Changes to anything else on this page won't be saved — press Save tickets when you're done."
-														: "Your co-host role doesn't include editing event details. The owner can change your access in Co-hosts."}
+														? "Your co-host role covers tickets and pricing. The rest of this page is view only — press Save tickets when you're done."
+														: "Your co-host role doesn't include editing this event, so the form is locked. The owner can change your access in Co-hosts."}
 												</Text>
 											</Box>
 										)}
@@ -1646,6 +1650,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 											{/* ===================== MAIN COLUMN ===================== */}
 											<Flex display={{ base: "contents", md: "flex" }} direction="column" gap={6} flex={{ base: "1", lg: "2" }} w="full" minW={0}>
 												{/* ---- Status (top; mirrors the one further down, same `status` field) ---- */}
+												<LockedFields locked={!canEditDetails}>
 												<Box bg="#15181C" border="1px solid #343536" borderRadius="10px" p={{ base: 4, md: 6 }}>
 													<Flex align="center" justifyContent="space-between">
 														<Text className={roboto.className} color="white" fontWeight={500} fontSize="16px" lineHeight={{ base: "125%", md: "100%" }}>Status</Text>
@@ -1655,10 +1660,11 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 														</Field>
 													</Flex>
 												</Box>
+												</LockedFields>
 												{/* ---- Basic Information ---- */}
 												<Box display={{ base: "contents", md: "block" }} bg="#15181C" border="1px solid #343536" borderRadius="10px" p={{ base: 4, md: 6 }}>
 													<Heading display={{ base: "none", md: "block" }} size="md" color="white" mb={5}>Basic Information</Heading>
-													<MobileSection title="Basics" summary={textSummary(values.name, "Untitled event")} defaultOpen order={1}>
+													<MobileSection locked={!canEditDetails} title="Basics" summary={textSummary(values.name, "Untitled event")} defaultOpen order={1}>
 
 													<FormControl mb={4}>
 														<FormLabel className={roboto.className} color="#FFFFFF" fontSize="12px" lineHeight="1.4" fontWeight={400} mb={2}>Event title <Text as="span" color="#F79432">*</Text> <Text as="span" color="#9C9C9C">{EVENT_TITLE_LIMIT_HINT}</Text></FormLabel>
@@ -1703,7 +1709,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 													</FormControl>
 
 													</MobileSection>
-													<MobileSection title="Date & time" summary={scheduleSummary(values)} order={2}>
+													<MobileSection locked={!canEditDetails} title="Date & time" summary={scheduleSummary(values)} order={2}>
 													<FormControl mb={4}>
 														<FormLabel className={roboto.className} color="#FFFFFF" fontSize="12px" lineHeight="100%" fontWeight={400} mb={2}>Time zone</FormLabel>
 														<Box position="relative">
@@ -1837,7 +1843,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 													</Box>
 
 													</MobileSection>
-													<MobileSection title="Location" summary={textSummary(values.location, "No location")} order={3}>
+													<MobileSection locked={!canEditDetails} title="Location" summary={textSummary(values.location, "No location")} order={3}>
 													<FormControl mb={4}>
 														<FormLabel className={roboto.className} color="#FFFFFF" fontSize="12px" lineHeight="100%" fontWeight={400} mb={2}>Location</FormLabel>
 														<InputGroup>
@@ -1911,7 +1917,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 													</FormControl>
 
 													</MobileSection>
-													<MobileSection title="Description" summary={textSummary(values.desc, "No description")} order={4}>
+													<MobileSection locked={!canEditDetails} title="Description" summary={textSummary(values.desc, "No description")} order={4}>
 													<FormControl>
 														<FormLabel className={roboto.className} color="#FFFFFF" fontSize="12px" lineHeight="100%" fontWeight={400} mb={2}>Description</FormLabel>
 														<RichTextEditor value={values.desc} onChange={(val) => setFieldValue("desc", val)} placeholder="Add Description" />
@@ -1924,7 +1930,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 												</Box>
 
 												{/* ---- Post-Event Thank You ---- */}
-												<MobileSection title="Thank-you email" summary={event.feedbackFormUrl ? (event.thankYouEmailSentAt ? "Sent" : "Feedback link saved") : "No feedback link"} order={9}>
+												<MobileSection locked={!canEditDetails} title="Thank-you email" summary={event.feedbackFormUrl ? (event.thankYouEmailSentAt ? "Sent" : "Feedback link saved") : "No feedback link"} order={9}>
 												<Box bg={{ base: "transparent", md: "#15181C" }} border={{ base: "none", md: "1px solid #343536" }} borderRadius="10px" p={{ base: 0, md: 6 }}>
 													<Heading display={{ base: "none", md: "block" }} size="md" color="white" mb={2}>Post-Event Thank You</Heading>
 													<Text fontSize="sm" color="#9C9C9C" mb={5}>
@@ -1959,6 +1965,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 
 												{/* ---- Interests ---- */}
 												<MobileSection
+													locked={!canEditDetails}
 													title="Interests & benefits"
 													summary={`${countSummary((values.interests || []).length, "interest")} · ${countSummary(String(values.benefits || "").split(",").map((b) => b.trim()).filter(Boolean).length, "benefit")}`}
 													order={8}
@@ -1980,6 +1987,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 												<Box display={{ base: "contents", md: "block" }} bg="#15181C" border="1px solid #343536" borderRadius="10px" p={{ base: 4, md: 6 }}>
 													<Heading display={{ base: "none", md: "block" }} size="md" color="white" mb={4}>Event Options</Heading>
 													<MobileSection
+														locked={!canEditDetails}
 														title="Options"
 														summary={`${values.privacy === "private" ? "Private" : "Public"} · Approval ${values.requireApproval ? "on" : "off"}${values.premiumEvent ? " · Premium" : ""}`}
 														order={7}
@@ -2191,6 +2199,7 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 												</Box>
 
 												{/* Status (kept) — the top one is enough on a phone */}
+												<LockedFields locked={!canEditDetails}>
 												<Box display={{ base: "none", md: "block" }} bg="#15181C" border="1px solid #343536" borderRadius="10px" p={{ base: 4, md: 6 }}>
 													<Flex align="center" justifyContent="space-between">
 														<Text className={roboto.className} color="white" fontWeight={500} fontSize="16px" lineHeight={{ base: "125%", md: "100%" }}>Status</Text>
@@ -2200,12 +2209,13 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 														</Field>
 													</Flex>
 												</Box>
+												</LockedFields>
 											</Flex>
 
 											{/* ===================== SIDEBAR ===================== */}
 											<Flex display={{ base: "contents", md: "flex" }} direction="column" gap={6} flex="1" w="full" maxW={{ lg: "360px" }} minW={0}>
 												{/* ---- Event Media ---- */}
-												<MobileSection title="Media" summary={countSummary(uploadedImages.length + uploadedVideos.length, "photo or video", "photos and videos")} order={6}>
+												<MobileSection locked={!canEditDetails} title="Media" summary={countSummary(uploadedImages.length + uploadedVideos.length, "photo or video", "photos and videos")} order={6}>
 												<Box bg={{ base: "transparent", md: "#15181C" }} border={{ base: "none", md: "1px solid #343536" }} borderRadius="10px" p={{ base: 0, md: 6 }}>
 													<Heading display={{ base: "none", md: "block" }} size="md" color="white" mb={4}>Event Media</Heading>
 													<MediaUploadSection
