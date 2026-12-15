@@ -12,7 +12,6 @@ import { useRouter } from "next/router"
 import { useAppDispatch } from "@Jetzy/redux/stores"
 import { destroySession } from "@Jetzy/redux/reducers/appSlice"
 import { requestAppLeave } from "@/hooks/useUnsavedDraftGuard"
-import { getUserSlug } from "@Jetzy/lib/utils"
 import QRCodeModal from "@Jetzy/components/events/QRCodeModal"
 import { usePremiumStatus } from "@/hooks/usePremiumStatus"
 import { useMembershipDialog } from "@/hooks/useMembershipDialog"
@@ -59,10 +58,10 @@ export default function ConsoleNavbar({ page }: ConsoleNavbarProps) {
 		id: (session?.user as any)?._id || (session?.user as any)?.id,
 	}
 
-	const firstName = user.name?.split(" ")[0] || ""
-	const lastName = user.name?.split(" ").slice(1).join(" ") || ""
-	const slug = getUserSlug({ firstName, lastName, _id: user.id })
-	const profileHref = `/profile/${slug || user.id}`
+	// By account id, not the name+id slug: the session's name and id can come from two different
+	// accounts under one email (Users vs EventUsers), and that slug then matches nobody. The
+	// profile page resolves an id in both collections and builds its share link from the record.
+	const profileHref = `/profile/${user.id}`
 
 	const { pathname } = useRouter()
 

@@ -170,10 +170,11 @@ export function hostedByFilter(userId: unknown) {
 }
 
 /**
- * Events this user owns, or co-hosts WITH this module — for module-scoped lists (e.g. the
- * referral / journey analytics, which need "sales"). Same `$and` wrapping as `hostedByFilter`.
+ * Events this user owns, or co-hosts WITH this module (or any of these modules) — for
+ * module-scoped lists (e.g. the referral / journey analytics, which need "sales"; the Bookings
+ * list, which needs "guests" or "approvals"). Same `$and` wrapping as `hostedByFilter`.
  */
-export function hostedWithPermissionFilter(user: HostUser, perm: HostPermission) {
+export function hostedWithPermissionFilter(user: HostUser, perm: HostPermission | readonly HostPermission[]) {
 	const uid = idOf(user ? (user as any)._id ?? (user as any).id : "")
 	const email = String(user?.email ?? "").trim().toLowerCase()
 	return {
@@ -181,7 +182,7 @@ export function hostedWithPermissionFilter(user: HostUser, perm: HostPermission)
 			{
 				$or: [
 					{ ownerId: uid },
-					{ coHostIds: uid, coHostRoles: { $elemMatch: { email, permissions: perm } } },
+					{ coHostIds: uid, coHostRoles: { $elemMatch: { email, permissions: Array.isArray(perm) ? { $in: [...perm] } : perm } } },
 				],
 			},
 		],

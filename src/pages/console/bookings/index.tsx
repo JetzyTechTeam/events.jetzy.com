@@ -1,4 +1,4 @@
-import { hostedByFilter } from "@/lib/event-hosts"
+import { hostedWithPermissionFilter } from "@/lib/event-hosts"
 import ConsoleLayout from "@/components/layout/ConsoleLayout"
 import { authorizedOnly } from "@/lib/authSession"
 import { Events } from "@/models/events"
@@ -135,7 +135,9 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 	const userRole = (serverSession?.user as any)?.role
 	const userId = (serverSession?.user as any)?._id
 	const isAdmin = userRole === "admin" || userRole === "super admin"
-	const ownerFilter = isAdmin ? {} : hostedByFilter(userId)
+	// Same rule as the event's bookings page (`canHost` guests OR approvals): an event listed here
+	// that the page then refused looked like a broken button — a Marketer co-host hit exactly that.
+	const ownerFilter = isAdmin ? {} : hostedWithPermissionFilter(serverSession?.user as any, ["guests", "approvals"])
 
 	//pagination
 	const limit = 10
