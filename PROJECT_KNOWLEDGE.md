@@ -4343,10 +4343,11 @@ CEO ask: one link per channel (Facebook, Instagram, Partiful…) and a report of
 
 ## Feature: Client crash reporting + crash screen (2026-12-16)
 Vercel's runtime logs only see the server, so a crash in a visitor's browser ("Application error: a client-side exception has occurred") left no trace.
-- `src/components/misc/AppErrorBoundary.tsx` wraps every page in `_app.tsx` (inside the providers, reset when the PATH changes, not the query).
+- `src/components/misc/AppErrorBoundary.tsx` wraps the WHOLE app in `_app.tsx` — providers, session sync, analytics, profile gate and `_app`'s own hooks (`AppShell`). It was first placed inside the providers, and a crash in that shell escaped it: Next then rendered our error page inside the same broken shell, failed again, and fell back to its bare "Application error" (what HolidayParty guests saw, with nothing logged). Reset when the PATH changes, not the query.
   - Render crash → "Something went wrong" with **Reload page** / **Go to events** (plain inline styles so it renders even if a provider crashed).
   - Code file failed to download (`ChunkLoadError`: weak signal or a tab older than the deploy) → ONE automatic reload; a second within 60 s shows the screen (`sessionStorage` key `jetzy:crash-reload-at`), so it can't loop.
   - Also reports `window` errors (noise filtered) and rejected promises that are chunk-load failures.
+- `installGlobalErrorReporting()` runs at `_app` module load (before React renders), so even a crash that takes the whole tree down is reported.
 - `src/lib/client-error-report.ts` → `POST /api/client-errors` (`sendBeacon`, max 5 reports per page, deduped).
 - The route logs one `console.error` line: **search Vercel logs for `[client-crash]`**. Carries kind, error, page, referrer, user agent (iOS version), viewport, signedIn, account **id** (never the email), deployment, stack, component stack. No DB writes.
 

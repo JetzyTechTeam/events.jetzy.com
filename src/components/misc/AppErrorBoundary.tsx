@@ -53,31 +53,11 @@ export default class AppErrorBoundary extends React.Component<Props, State> {
 		}
 	}
 
-	componentDidMount() {
-		window.addEventListener("error", this.onWindowError)
-		window.addEventListener("unhandledrejection", this.onRejection)
-	}
-
-	componentWillUnmount() {
-		window.removeEventListener("error", this.onWindowError)
-		window.removeEventListener("unhandledrejection", this.onRejection)
-	}
-
 	componentDidUpdate(prev: Props) {
 		// Navigating to another page clears the crash screen.
 		if (this.state.error && prev.resetKey !== this.props.resetKey) {
 			this.setState({ error: null, reloading: false })
 		}
-	}
-
-	// Errors outside rendering (event handlers, timers) don't blank the page, but are worth
-	// knowing about. Promise rejections are mostly network noise — only a failed code file counts.
-	onWindowError = (event: ErrorEvent) => {
-		reportClientError("window-error", event.error || { message: event.message, stack: `${event.filename}:${event.lineno}:${event.colno}` })
-	}
-
-	onRejection = (event: PromiseRejectionEvent) => {
-		if (isChunkLoadError(event.reason)) reportClientError("chunk-load", event.reason)
 	}
 
 	render() {

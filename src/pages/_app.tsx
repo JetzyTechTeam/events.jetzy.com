@@ -22,16 +22,35 @@ import { useInAppNavigationTracking } from "@/lib/navigation";
 import { useAppOriginTracking } from "@/lib/app-return";
 import ProfileGate from "@/components/profile/ProfileGate";
 import AppErrorBoundary from "@/components/misc/AppErrorBoundary";
+import { installGlobalErrorReporting } from "@/lib/client-error-report";
 import { useRouter } from "next/router";
+
+// Before React renders anything, so even a crash in the providers below is reported.
+installGlobalErrorReporting();
 
 const GA_ID = (process.env.NEXT_PUBLIC_GOOGLE_ANALYTICS_ID || "").trim()
 
-export default function App({
+/**
+ * The crash catcher wraps EVERYTHING — providers, session sync, analytics, the profile gate and
+ * this file's own hooks. A crash in that shell used to escape every boundary: Next then tried
+ * our error page inside the same broken shell, failed again, and fell back to its bare
+ * "Application error: a client-side exception has occurred". Reset by PATH only — the query
+ * changes on in-page actions and must not clear it.
+ */
+export default function App(appProps: AppProps<{ session: Session }>) {
+  const router = useRouter();
+  return (
+    <AppErrorBoundary resetKey={router.asPath.split("?")[0]}>
+      <AppShell {...appProps} />
+    </AppErrorBoundary>
+  );
+}
+
+function AppShell({
   Component,
   pageProps: { session, ...pageProps },
 }: AppProps<{ session: Session }>) {
   const { store, props } = wrapper.useWrappedStore(pageProps);
-  const router = useRouter();
   // Counts client-side navigations so a Back button can tell "you came from somewhere on
   // Jetzy" from "this tab opened straight onto this page". Has to live here: counting inside
   // a page would miss every navigation that happened before that page mounted.
@@ -60,14 +79,9 @@ export default function App({
           />
           <ChakraProvider>
             <AnalyticsProvider>
-              {/* A page crash shows "Something went wrong" + Reload instead of a blank
-                  "Application error", and is logged as `[client-crash]` in Vercel. Reset by
-                  PATH only — the query changes on in-page actions and must not clear it. */}
-              <AppErrorBoundary resetKey={router.asPath.split("?")[0]}>
-                <Component {...pageProps} />
-                {/* Blocks a signed-in user with an incomplete Jetzy profile until it's done. */}
-                <ProfileGate />
-              </AppErrorBoundary>
+              <Component {...pageProps} />
+              {/* Blocks a signed-in user with an incomplete Jetzy profile until it's done. */}
+              <ProfileGate />
               {/* Trimmed: the id is written into an inline script as a quoted string, so a stray
                   newline in the env var ("G-XXXX\n") is an unterminated string — a SyntaxError on
                   every page and no analytics at all. Staging's value had exactly that. */}
