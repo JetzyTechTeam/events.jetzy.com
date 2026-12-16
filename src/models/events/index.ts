@@ -156,6 +156,9 @@ const datePollSchema = new Schema(
 		isActive: { type: Boolean, default: false },
 		question: { type: String, required: false },
 		options: { type: [datePollOptionSchema], default: [] },
+		// The MOBILE app's field: may guests add their own date to the poll? NO DEFAULT —
+		// absent means allowed (mobile reads `!== false`); see `src/lib/date-poll.ts`.
+		pollOptionConfigurableByJoinees: { type: Boolean, required: false },
 	},
 	{ _id: false },
 )

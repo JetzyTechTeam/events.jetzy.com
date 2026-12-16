@@ -3,8 +3,7 @@ import { ResCode } from "@Jetzy/lib/responseCodes"
 import type { NextApiRequest, NextApiResponse } from "next"
 import { Events } from "@/models/events"
 import { ensureDbConnected } from "@/configs/database"
-import mongoose from "mongoose"
-import { Users } from "@/models/userModal"
+import { datePollPayload } from "@/lib/date-poll-server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "../../../auth/[...nextauth]"
 import zod from "zod"
@@ -53,48 +52,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		// `updatedAt` — which Manage Event reads to decide whether the host's shadow draft is
 		// still newer than the live record. Without this, a single guest voting discarded
 		// every unpublished edit the host had in progress.
-		await Events.updateOne({ _id: eventId }, { $set: { datePoll: event.datePoll, ...carryDraftForward(event as any) } })
+		// Only the votes move. Writing the whole `datePoll` back would also rewrite the poll's
+		// other keys (the mobile app's `pollOptionConfigurableByJoinees` among them) and race a
+		// guest adding a date at the same moment.
+		const votesSet: Record<string, string[]> = {}
+		event.datePoll.options.forEach((opt, i) => { votesSet[`datePoll.options.${i}.votes`] = opt.votes })
+		await Events.updateOne(
+			{ _id: eventId, [`datePoll.options.${optionIndex}.id`]: optionId },
+			{ $set: { ...votesSet, ...carryDraftForward(event as any) } },
+		)
 
-		// Collect all unique, valid ObjectIds for lookup
-		const allVoterIds = new Set<string>()
-		event.datePoll.options.forEach((opt: any) => {
-			opt.votes.forEach((vid: string) => {
-				if (mongoose.Types.ObjectId.isValid(vid)) allVoterIds.add(vid)
-			})
-		})
-
-		const usersMap = new Map()
-		if (allVoterIds.size > 0) {
-			const users = await Users.find({ _id: { $in: Array.from(allVoterIds) } }).lean()
-			users.forEach((u: any) => {
-				usersMap.set(u._id.toString(), {
-					id: u._id.toString(),
-					name: `${u.firstName || ""} ${u.lastName || ""}`.trim() || "Guest",
-					image: u.image || null
-				})
-			})
-		}
-
-		const pollWithCounts = {
-			isActive: event.datePoll.isActive,
-			question: event.datePoll.question,
-			options: event.datePoll.options.map((opt: any) => ({
-				id: opt.id,
-				date: opt.date,
-				time: opt.time,
-				label: opt.label,
-				voteCount: opt.votes.length,
-				hasVoted: opt.votes.includes(voterIdentifier),
-				voters: opt.votes.map((vid: string) => {
-					if (usersMap.has(vid)) return usersMap.get(vid)
-					return { id: vid, name: "Guest", image: null }
-				})
-			})),
-			totalVotes: event.datePoll.options.reduce((sum: any, opt: any) => sum + opt.votes.length, 0),
-			yourVote: optionId,
-		}
-
-		return sendResponse(res, pollWithCounts, "Vote recorded.", true, ResCode.OK)
+		return sendResponse(res, await datePollPayload(event.datePoll, voterIdentifier), "Vote recorded.", true, ResCode.OK)
 	} catch (error: any) {
 		return sendResponse(res, null, error.message, false, ResCode.INTERNAL_SERVER_ERROR)
 	}

@@ -165,6 +165,7 @@ const schema = zod.object({
 			// preserved server-side from the stored options, keyed by option id.
 			votes: zod.array(zod.string()).optional(),
 		})),
+		pollOptionConfigurableByJoinees: zod.boolean().optional(),
 	}).optional(),
 	privacy: zod.enum(['public', 'private']).optional(),
 	feedbackFormUrl: zod.string().optional(),
@@ -306,9 +307,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			// Preserve-on-omit, like venueName/mediaOrder: a client that doesn't send the poll
 			// must not switch one off.
 		} else if (datePoll.isActive && datePoll.options?.length > 0) {
+			// Preserve-on-omit: the mobile app sets this too, and an older web tab doesn't send it.
+			const guestOptions = datePoll.pollOptionConfigurableByJoinees ?? (event as any).datePoll?.pollOptionConfigurableByJoinees
 			datePollSet.datePoll = {
 				isActive: true,
 				question: datePoll.question || '',
+				...(typeof guestOptions === 'boolean' ? { pollOptionConfigurableByJoinees: guestOptions } : {}),
 				options: datePoll.options.map(opt => ({
 					id: opt.id,
 					date: opt.date,

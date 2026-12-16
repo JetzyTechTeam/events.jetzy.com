@@ -74,6 +74,8 @@ export interface IDatePoll {
 	isActive: boolean;
 	question?: string;
 	options: IDatePollOption[];
+	/** Mobile's field — may guests add a date? Absent = yes. Read via `pollAllowsGuestOptions`. */
+	pollOptionConfigurableByJoinees?: boolean;
 }
 
 export interface IEvent extends IBaseModelProps {

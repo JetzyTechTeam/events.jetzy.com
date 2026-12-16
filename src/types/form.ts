@@ -80,6 +80,8 @@ export type CreateEventFormData = {
 		isActive: boolean
 		question?: string
 		options: DatePollOption[]
+		/** Guests may add their own date. Absent = yes (mobile's rule). */
+		pollOptionConfigurableByJoinees?: boolean
 	}
 	interests?: string[]
 }

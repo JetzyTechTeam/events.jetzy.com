@@ -1461,9 +1461,16 @@ Guest detail modal shows answers
 Pagination + serialization fixes applied
 
 ## Feature: Date Poll
-Schema: `datePoll.isActive`, `datePoll.question`, `datePoll.options[]` (id, date, time, label, votes)
-API: `GET/POST /api/events/[eventId]/poll`, `POST /api/events/[eventId]/poll/vote`
+Schema: `datePoll.isActive`, `datePoll.question`, `datePoll.options[]` (id, date, time, label, votes), `datePoll.pollOptionConfigurableByJoinees`
+API: `GET /api/events/[eventId]/poll`, `POST /api/events/[eventId]/poll/vote`, `POST /api/events/[eventId]/poll/options`
 Safari date parse issue fixed (commit 5b977a7)
+
+### Guests add dates — "Allow others to add poll options" (2026-12-16)
+- Field is the **mobile app's** `datePoll.pollOptionConfigurableByJoinees` (same collection, mobile route `POST /api/v2/events/:id/poll/options`). **Absent = allowed** — mobile reads `!== false`; web reads it only via `pollAllowsGuestOptions` (`src/lib/date-poll.ts`). Web schema has NO default.
+- Host toggle "Allow others to add poll options" in Create (on by default, as on mobile), Manage → Date & time, and the event page's inline Options editor. `update.ts` / `details.ts` keep the stored value when the client omits it; `clone.ts` copies it.
+- `POST /poll/options` `{ date: "YYYY-MM-DD", time?, label? }`: signed in; poll active; host/admin always, others only when allowed; a date already in the poll is refused ("vote for it instead"); max `DATE_POLL_MAX_OPTIONS` (30). `$push` guarded on the date so two guests can't add the same one.
+- Event page poll card: "+ Suggest another date" (date, optional time + label) when allowed. Signed-out → "Sign in to suggest a date".
+- GET / vote / options all answer with `datePollPayload` (`src/lib/date-poll-server.ts`), which also returns `yourVote` and the flag. A vote now `$set`s only the `votes` arrays — writing the whole `datePoll` back used to drop keys the web schema didn't know.
 
 ### Votes survive every save (2026-09-01)
 `votes` is **never taken from the client and never wiped by a save**, on either editing surface.

@@ -75,7 +75,7 @@ import axios from "axios"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { LocationSVG, MessageSVG, UserPlusSVG, LockSVG, MultipleUsersSVG, PlusSVG, TicketSVG, UserTickSVG } from "@/assets/icons"
 import { ShareIcon, EyeIcon } from "@heroicons/react/20/solid"
-import { ChevronDownIcon, ChevronLeftIcon, CalendarDaysIcon, ClockIcon, DevicePhoneMobileIcon, TicketIcon, EllipsisHorizontalIcon, MagnifyingGlassIcon, ArrowDownTrayIcon } from "@heroicons/react/24/outline"
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CalendarDaysIcon, ClockIcon, DevicePhoneMobileIcon, TicketIcon, EllipsisHorizontalIcon, MagnifyingGlassIcon, ArrowDownTrayIcon } from "@heroicons/react/24/outline"
 import { StarIcon } from "@heroicons/react/24/solid"
 import { useRouter } from "next/router"
 import { useSession, signOut } from "next-auth/react"
@@ -446,6 +446,35 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 	const marketingLinksTabIndex = manageSectionIndex(manageSections, "marketingLinks")
 	const coHostsTabIndex = manageSectionIndex(manageSections, "coHosts")
 
+	// The desktop tab row scrolls sideways when the tabs don't fit. macOS hides scrollbars
+	// until you scroll, so the tabs past the edge (Co-hosts is LAST) looked like they weren't
+	// there — arrows and an always-drawn thin scrollbar say there's more.
+	const tabListRef = useRef<HTMLDivElement>(null)
+	const [tabOverflow, setTabOverflow] = useState({ left: false, right: false })
+	const updateTabOverflow = React.useCallback(() => {
+		const el = tabListRef.current
+		if (!el) return
+		setTabOverflow({
+			left: el.scrollLeft > 4,
+			right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4,
+		})
+	}, [])
+	useEffect(() => {
+		const el = tabListRef.current
+		if (!el) return
+		updateTabOverflow()
+		const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateTabOverflow) : null
+		ro?.observe(el)
+		window.addEventListener("resize", updateTabOverflow)
+		return () => { ro?.disconnect(); window.removeEventListener("resize", updateTabOverflow) }
+	}, [updateTabOverflow, manageSections.length])
+	// Keep the open tab in view — a deep link to Co-hosts lands on a tab past the edge.
+	useEffect(() => {
+		const tab = tabListRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')
+		tab?.scrollIntoView({ block: "nearest", inline: "nearest" })
+	}, [tabIndex])
+	const scrollTabs = (dir: -1 | 1) => tabListRef.current?.scrollBy({ left: dir * 240, behavior: "smooth" })
+
 	// Deep-link from the admin approval-request email opens the Approvals tab
 	useEffect(() => {
 		if (router.query.tab === "approvals" && approvalsTabIndex >= 0) {
@@ -723,7 +752,12 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 				isActive: event.datePoll.isActive || false,
 				question: event.datePoll.question || "",
 				options: event.datePoll.options || [],
-			} : { isActive: false, question: "", options: [] as DatePollOption[] },
+				// Only when stored: absent means "guests may add", and the server keeps a stored
+				// value when the form omits it.
+				...(typeof event.datePoll.pollOptionConfigurableByJoinees === "boolean"
+					? { pollOptionConfigurableByJoinees: event.datePoll.pollOptionConfigurableByJoinees }
+					: {}),
+			} : { isActive: false, question: "", options: [] as DatePollOption[], pollOptionConfigurableByJoinees: true },
 			interests: ((event.interests ?? []) as any[]).map((id: any) => id?.toString?.() ?? id),
 		} as CreateEventFormData
 		// eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1552,13 +1586,41 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 					    render from `manageSections`, so the indices are the same list. Approvals is
 					    conditional and Co-hosts stays LAST; the TabPanels below must keep that
 					    order. */}
-					<TabList display={{ base: "none", md: "flex" }} position="sticky" top="var(--console-header-h, 112px)" zIndex={20} bg="#0B0B0B" borderBottom="2px solid #9C9C9C" overflowX="auto" overflowY="hidden" sx={{ scrollbarWidth: "none", "::-webkit-scrollbar": { display: "none" }, "& > button": { flexShrink: 0 } }}>
-						{manageSections.map((section) => (
-							<Tab key={section.key} {...manageTabProps}>
-								{section.label}
-							</Tab>
-						))}
-					</TabList>
+					<Box display={{ base: "none", md: "block" }} position="sticky" top="var(--console-header-h, 112px)" zIndex={20} bg="#0B0B0B">
+						<TabList
+							ref={tabListRef}
+							onScroll={updateTabOverflow}
+							display="flex"
+							borderBottom="2px solid #9C9C9C"
+							overflowX="auto"
+							overflowY="hidden"
+							sx={{
+								// A styled WebKit scrollbar is always drawn, even on macOS.
+								scrollbarWidth: "thin",
+								scrollbarColor: "#5A5A5A transparent",
+								"&::-webkit-scrollbar": { height: "6px" },
+								"&::-webkit-scrollbar-track": { background: "transparent" },
+								"&::-webkit-scrollbar-thumb": { background: "#5A5A5A", borderRadius: "3px" },
+								"& > button": { flexShrink: 0 },
+							}}
+						>
+							{manageSections.map((section) => (
+								<Tab key={section.key} {...manageTabProps}>
+									{section.label}
+								</Tab>
+							))}
+						</TabList>
+						{tabOverflow.left && (
+							<Flex as="button" type="button" aria-label="Scroll tabs left" onClick={() => scrollTabs(-1)} position="absolute" left={0} top={0} bottom="8px" w="44px" align="center" justify="flex-start" pl={1} bgGradient="linear(to-r, #0B0B0B 55%, transparent)" color="white" _hover={{ color: "#F79432" }}>
+								<ChevronLeftIcon className="w-5 h-5" />
+							</Flex>
+						)}
+						{tabOverflow.right && (
+							<Flex as="button" type="button" aria-label="Scroll tabs right" onClick={() => scrollTabs(1)} position="absolute" right={0} top={0} bottom="8px" w="44px" align="center" justify="flex-end" pr={1} bgGradient="linear(to-l, #0B0B0B 55%, transparent)" color="white" _hover={{ color: "#F79432" }}>
+								<ChevronRightIcon className="w-5 h-5" />
+							</Flex>
+						)}
+					</Box>
 					<TabPanels>
 						<TabPanel px={0} pt={{ base: 1, md: 4 }} pb={{ base: "104px", md: 4 }}>
 							<Formik
@@ -1838,6 +1900,14 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 																<Button size="sm" bg="transparent" color="white" border="1px dashed #666" width="100%" mt="1" _hover={{ bg: "#1C1F24" }} onClick={() => { setEditPollIndex(null); setTempPollOption({ id: "", date: "", time: "", label: "" }); setPollDate(""); setPollTime(""); onPollModalOpen() }} leftIcon={<PlusSVG />}>
 																	Add Date Option
 																</Button>
+																<Flex align="center" justifyContent="space-between" gap={3} mt={4}>
+																	<Box>
+																		<Text className={roboto.className} color="white" fontWeight={500} fontSize="14px" lineHeight="125%">Allow others to add poll options</Text>
+																		<Text className={roboto.className} fontSize="12px" lineHeight="140%" color="#868686" mt={1}>Guests can suggest another date for everyone to vote on</Text>
+																	</Box>
+																	{/* Absent = allowed — the mobile app's rule (`src/lib/date-poll.ts`). */}
+																	<Switch isChecked={values.datePoll?.pollOptionConfigurableByJoinees !== false} colorScheme="orange" onChange={(e) => setFieldValue("datePoll.pollOptionConfigurableByJoinees", e.target.checked)} />
+																</Flex>
 															</Box>
 														)}
 													</Box>
