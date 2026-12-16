@@ -69,7 +69,8 @@ const discussionPostSchema = new Schema<IDiscussionPost>(
 		tags: {
 			type: [String],
 			default: [],
-			index: true,
+			// Indexed once, below (`discussionPostSchema.index({ tags: 1 })`). Declaring it here
+			// too made Mongoose log a duplicate-index warning on every cold start.
 		},
 		reactions: {
 			like: {

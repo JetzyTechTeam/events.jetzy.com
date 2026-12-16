@@ -27,6 +27,25 @@ function isNoise(message: string): boolean {
 	return /^Script error\.?$|ResizeObserver loop|^Load failed$|^Failed to fetch$|NetworkError when attempting to fetch/i.test(message)
 }
 
+let globalInstalled = false
+
+/**
+ * Window-level listeners, installed once when `_app` loads — BEFORE React renders — so a crash
+ * anywhere is reported, even one that takes the whole React tree down with it.
+ * Errors outside rendering (event handlers, timers) don't blank the page but are worth knowing;
+ * promise rejections are mostly network noise, so only a failed code download counts.
+ */
+export function installGlobalErrorReporting() {
+	if (globalInstalled || typeof window === "undefined") return
+	globalInstalled = true
+	window.addEventListener("error", (event: ErrorEvent) => {
+		reportClientError("window-error", event.error || { message: event.message, stack: `${event.filename}:${event.lineno}:${event.colno}` })
+	})
+	window.addEventListener("unhandledrejection", (event: PromiseRejectionEvent) => {
+		if (isChunkLoadError(event.reason)) reportClientError("chunk-load", event.reason)
+	})
+}
+
 export function reportClientError(kind: ClientErrorKind, error: unknown, extra?: { componentStack?: string | null }) {
 	try {
 		if (typeof window === "undefined") return
