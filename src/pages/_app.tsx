@@ -21,6 +21,8 @@ import { AnalyticsProvider } from "@/contexts/AnalyticsContext";
 import { useInAppNavigationTracking } from "@/lib/navigation";
 import { useAppOriginTracking } from "@/lib/app-return";
 import ProfileGate from "@/components/profile/ProfileGate";
+import AppErrorBoundary from "@/components/misc/AppErrorBoundary";
+import { useRouter } from "next/router";
 
 const GA_ID = (process.env.NEXT_PUBLIC_GOOGLE_ANALYTICS_ID || "").trim()
 
@@ -29,6 +31,7 @@ export default function App({
   pageProps: { session, ...pageProps },
 }: AppProps<{ session: Session }>) {
   const { store, props } = wrapper.useWrappedStore(pageProps);
+  const router = useRouter();
   // Counts client-side navigations so a Back button can tell "you came from somewhere on
   // Jetzy" from "this tab opened straight onto this page". Has to live here: counting inside
   // a page would miss every navigation that happened before that page mounted.
@@ -57,9 +60,14 @@ export default function App({
           />
           <ChakraProvider>
             <AnalyticsProvider>
-              <Component {...pageProps} />
-              {/* Blocks a signed-in user with an incomplete Jetzy profile until it's done. */}
-              <ProfileGate />
+              {/* A page crash shows "Something went wrong" + Reload instead of a blank
+                  "Application error", and is logged as `[client-crash]` in Vercel. Reset by
+                  PATH only — the query changes on in-page actions and must not clear it. */}
+              <AppErrorBoundary resetKey={router.asPath.split("?")[0]}>
+                <Component {...pageProps} />
+                {/* Blocks a signed-in user with an incomplete Jetzy profile until it's done. */}
+                <ProfileGate />
+              </AppErrorBoundary>
               {/* Trimmed: the id is written into an inline script as a quoted string, so a stray
                   newline in the env var ("G-XXXX\n") is an unterminated string — a SyntaxError on
                   every page and no analytics at all. Staging's value had exactly that. */}
