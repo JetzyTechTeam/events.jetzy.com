@@ -1587,13 +1587,16 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 					    conditional and Co-hosts stays LAST; the TabPanels below must keep that
 					    order. */}
 					<Box display={{ base: "none", md: "block" }} position="sticky" top="var(--console-header-h, 112px)" zIndex={20} bg="#0B0B0B">
-						<TabList
+						{/* The scrolling lives on this plain block, NOT on the flex TabList: Safari
+						    sizes a scrolling flex row without room for its scrollbar, so the bar
+						    was drawn across the tab labels and clipped them. Here the bar sits in
+						    its own strip below the tabs' bottom border. */}
+						<Box
 							ref={tabListRef}
 							onScroll={updateTabOverflow}
-							display="flex"
-							borderBottom="2px solid #9C9C9C"
 							overflowX="auto"
 							overflowY="hidden"
+							pb="4px"
 							sx={{
 								// A styled WebKit scrollbar is always drawn, even on macOS.
 								scrollbarWidth: "thin",
@@ -1601,22 +1604,23 @@ function Manage({ event: eventProp, isAuthorized = true, pendingApprovalCount = 
 								"&::-webkit-scrollbar": { height: "6px" },
 								"&::-webkit-scrollbar-track": { background: "transparent" },
 								"&::-webkit-scrollbar-thumb": { background: "#5A5A5A", borderRadius: "3px" },
-								"& > button": { flexShrink: 0 },
 							}}
 						>
-							{manageSections.map((section) => (
-								<Tab key={section.key} {...manageTabProps}>
-									{section.label}
-								</Tab>
-							))}
-						</TabList>
+							<TabList display="flex" w="max-content" minW="100%" borderBottom="2px solid #9C9C9C" sx={{ "& > button": { flexShrink: 0 } }}>
+								{manageSections.map((section) => (
+									<Tab key={section.key} {...manageTabProps}>
+										{section.label}
+									</Tab>
+								))}
+							</TabList>
+						</Box>
 						{tabOverflow.left && (
-							<Flex as="button" type="button" aria-label="Scroll tabs left" onClick={() => scrollTabs(-1)} position="absolute" left={0} top={0} bottom="8px" w="44px" align="center" justify="flex-start" pl={1} bgGradient="linear(to-r, #0B0B0B 55%, transparent)" color="white" _hover={{ color: "#F79432" }}>
+							<Flex as="button" type="button" aria-label="Scroll tabs left" onClick={() => scrollTabs(-1)} position="absolute" left={0} top={0} bottom="12px" w="44px" align="center" justify="flex-start" pl={1} bgGradient="linear(to-r, #0B0B0B 55%, transparent)" color="white" _hover={{ color: "#F79432" }}>
 								<ChevronLeftIcon className="w-5 h-5" />
 							</Flex>
 						)}
 						{tabOverflow.right && (
-							<Flex as="button" type="button" aria-label="Scroll tabs right" onClick={() => scrollTabs(1)} position="absolute" right={0} top={0} bottom="8px" w="44px" align="center" justify="flex-end" pr={1} bgGradient="linear(to-l, #0B0B0B 55%, transparent)" color="white" _hover={{ color: "#F79432" }}>
+							<Flex as="button" type="button" aria-label="Scroll tabs right" onClick={() => scrollTabs(1)} position="absolute" right={0} top={0} bottom="12px" w="44px" align="center" justify="flex-end" pr={1} bgGradient="linear(to-l, #0B0B0B 55%, transparent)" color="white" _hover={{ color: "#F79432" }}>
 								<ChevronRightIcon className="w-5 h-5" />
 							</Flex>
 						)}
