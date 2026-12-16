@@ -13,6 +13,7 @@ import { allowedMediaCount } from "@/lib/event-media-limit"
 import { EVENT_TITLE_LIMIT_HINT, EVENT_TITLE_RAW_LIMIT, clampEventTitle, eventTitleCounter, isEventTitleOverLimit } from "@/lib/event-title"
 import { uploadFile } from "@/services/upload.service"
 import BenefitsField from "@/components/events/BenefitsField"
+import { pollAllowsGuestOptions } from "@/lib/date-poll"
 import { DATE_POLL_OPTION_LABEL_LIMIT, DATE_POLL_QUESTION_LIMIT, EVENT_ENTRANCE_LIMIT, EVENT_ENTRANCE_WORD_LIMIT, EVENT_FIELD_MESSAGES, EVENT_LOCATION_WORD_LIMIT, benefitChips, eventDescCounter, isEventDescOverLimit, withinWordLimit, wordCounter } from "@/lib/event-field-limits"
 import PremiumEventBadge from "@/components/events/PremiumEventBadge"
 import type { PlaceSelection } from "@/lib/google-place"
@@ -354,6 +355,8 @@ export default function HostedEvents({ event, announcements = [], hostPermission
 	const [draftPollActive, setDraftPollActive] = useState(false)
 	const [draftPollQuestion, setDraftPollQuestion] = useState("")
 	const [draftPollOptions, setDraftPollOptions] = useState<DraftPollOption[]>([])
+	// `null` = not stored (means allowed) — left out of the save so the server keeps it absent.
+	const [draftPollGuestOptions, setDraftPollGuestOptions] = useState<boolean | null>(null)
 	const [newPollDate, setNewPollDate] = useState("")
 	const [newPollTime, setNewPollTime] = useState("")
 	const [newPollLabel, setNewPollLabel] = useState("")
@@ -467,6 +470,7 @@ export default function HostedEvents({ event, announcements = [], hostPermission
 		setDraftPrivacy(shownEvent?.privacy === "private" ? "private" : "public")
 		setDraftPollActive(!!shownEvent?.datePoll?.isActive)
 		setDraftPollQuestion(shownEvent?.datePoll?.question || "")
+		setDraftPollGuestOptions(typeof shownEvent?.datePoll?.pollOptionConfigurableByJoinees === "boolean" ? shownEvent.datePoll.pollOptionConfigurableByJoinees : null)
 		setDraftPollOptions(
 			((shownEvent?.datePoll?.options || []) as any[]).map((o: any) => ({
 				id: o.id,
@@ -771,6 +775,7 @@ export default function HostedEvents({ event, announcements = [], hostPermission
 					isActive: draftPollActive,
 					question: draftPollQuestion,
 					options: draftPollOptions,
+					...(draftPollGuestOptions !== null ? { pollOptionConfigurableByJoinees: draftPollGuestOptions } : {}),
 				}
 			}
 
@@ -2052,6 +2057,15 @@ export default function HostedEvents({ event, announcements = [], hostPermission
 													<Text fontSize="xs" color="#8a8a8a" mt={3}>
 														Votes already cast are kept — only a date you remove loses its votes.
 													</Text>
+
+													<Flex align="center" justify="space-between" gap={3} mt={4}>
+														<Box>
+															<Text className={roboto.className} color="white" fontWeight={500} fontSize="14px">Allow others to add poll options</Text>
+															<Text className={roboto.className} fontSize="12px" color="#868686" mt={1}>Guests can suggest another date for everyone to vote on</Text>
+														</Box>
+														{/* Absent = allowed — the mobile app's rule (`src/lib/date-poll.ts`). */}
+														<Switch colorScheme="orange" isChecked={draftPollGuestOptions !== false} onChange={(e) => setDraftPollGuestOptions(e.target.checked)} />
+													</Flex>
 												</>
 											)}
 										</Box>
@@ -3234,6 +3248,14 @@ function DatePollSidebar({ event, isAdmin }: { event: IEvent; isAdmin: boolean }
 	const [isVoting, setIsVoting] = React.useState(false)
 	const [showVotesModal, setShowVotesModal] = React.useState(false)
 	const toast = useToast()
+	const { data: session } = useSession()
+	// "Suggest another date" — guests add a date when the host allows it (absent = allowed).
+	const [addOpen, setAddOpen] = React.useState(false)
+	const [newDate, setNewDate] = React.useState("")
+	const [newTime, setNewTime] = React.useState("")
+	const [newLabel, setNewLabel] = React.useState("")
+	const [adding, setAdding] = React.useState(false)
+	const mayAddOption = pollAllowsGuestOptions(pollData)
 
 	React.useEffect(() => {
 		if (!(event as any)?._id) return
@@ -3275,6 +3297,36 @@ function DatePollSidebar({ event, isAdmin }: { event: IEvent; isAdmin: boolean }
 			toast({ title: "Failed to vote.", description: "Network or server error.", status: "error", duration: 2000 })
 		} finally {
 			setIsVoting(false)
+		}
+	}
+
+	const resetAdd = () => { setAddOpen(false); setNewDate(""); setNewTime(""); setNewLabel("") }
+
+	const handleAddOption = async () => {
+		if (adding) return
+		if (!newDate) {
+			toast({ title: "Pick a date first", status: "warning", duration: 2500, isClosable: true })
+			return
+		}
+		setAdding(true)
+		try {
+			const res = await fetch(`/api/events/${(event as any)._id}/poll/options`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ date: newDate, time: newTime || undefined, label: newLabel.trim() || undefined }),
+			})
+			const data = await res.json()
+			if (data.status) {
+				setPollData(data.data)
+				resetAdd()
+				toast({ title: "Date added", description: "It's in the poll — vote for it if it suits you.", status: "success", duration: 3000, isClosable: true })
+			} else {
+				toast({ title: "Couldn't add that date", description: data.message, status: "warning", position: "top", duration: 4000, isClosable: true })
+			}
+		} catch {
+			toast({ title: "Couldn't add that date", description: "Network or server error.", status: "error", duration: 3000, isClosable: true })
+		} finally {
+			setAdding(false)
 		}
 	}
 
@@ -3352,6 +3404,55 @@ function DatePollSidebar({ event, isAdmin }: { event: IEvent; isAdmin: boolean }
 						)
 					})}
 				</div>
+
+				{/* Suggest another date */}
+				{mayAddOption && (addOpen ? (
+					<div className="mb-4 rounded-xl border border-[#2a2a2a] bg-[#1a1a1a] p-3 flex flex-col gap-2">
+						<p className="text-xs font-semibold text-white">Suggest another date</p>
+						<div className="relative">
+							<CalendarDaysIcon className="w-5 h-5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+							<DatePicker className={dtFieldCls} onChange={(d: string) => setNewDate(d)} defaultDate={newDate} placeholder="Date" />
+						</div>
+						<div className="relative">
+							<ClockIcon className="w-5 h-5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+							<TimePicker className={dtFieldCls} onChange={(t: string) => setNewTime(t)} defaultValue={newTime} placeholder="Time (optional)" />
+						</div>
+						<input
+							value={newLabel}
+							onChange={(e) => setNewLabel(e.target.value)}
+							maxLength={DATE_POLL_OPTION_LABEL_LIMIT}
+							placeholder="Label (optional)"
+							className={`${roboto.className} ${fieldBase} px-3`}
+						/>
+						<div className="flex gap-2 mt-1">
+							<button type="button" onClick={resetAdd} className="flex-1 py-2.5 rounded-full text-sm text-[#aaa] border border-[#333] hover:bg-[#222]">
+								Cancel
+							</button>
+							<button
+								type="button"
+								onClick={handleAddOption}
+								disabled={adding || !newDate}
+								className={`flex-1 py-2.5 rounded-full text-sm font-bold ${adding || !newDate ? "bg-[#F79432]/40 text-black/50 cursor-not-allowed" : "bg-[#F79432] text-black hover:bg-[#e58220]"}`}
+							>
+								{adding ? "Adding..." : "Add date"}
+							</button>
+						</div>
+					</div>
+				) : (
+					<button
+						type="button"
+						onClick={() => {
+							if (!session) {
+								toast({ title: "Sign in to suggest a date", status: "info", position: "top", duration: 3000, isClosable: true })
+								return
+							}
+							setAddOpen(true)
+						}}
+						className="w-full mb-4 py-2.5 rounded-xl border border-dashed border-[#555] text-sm text-white hover:bg-[#1C1F24] transition-colors"
+					>
+						+ Suggest another date
+					</button>
+				))}
 
 				{/* Submit */}
 				{!isAdmin && (

@@ -175,6 +175,7 @@ const schema = zod.object({
 		isActive: zod.boolean(),
 		question: zod.string().max(DATE_POLL_QUESTION_LIMIT, EVENT_FIELD_MESSAGES.pollQuestionTooLong).optional(),
 		options: zod.array(datePollOptionSchema),
+		pollOptionConfigurableByJoinees: zod.boolean().optional(),
 	}).optional(),
 })
 
@@ -369,6 +370,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 				? {
 					isActive: true,
 					question: datePoll.question || "",
+					// Omitted when the client didn't say — absent already means "guests may add".
+					...(datePoll.pollOptionConfigurableByJoinees !== undefined ? { pollOptionConfigurableByJoinees: datePoll.pollOptionConfigurableByJoinees } : {}),
 					options: datePoll.options.map((opt) => ({
 						id: opt.id,
 						date: opt.date,

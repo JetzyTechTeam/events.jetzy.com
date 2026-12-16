@@ -139,6 +139,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 				? {
 						isActive: true,
 						question: source.datePoll.question || "",
+						...(typeof source.datePoll.pollOptionConfigurableByJoinees === "boolean"
+							? { pollOptionConfigurableByJoinees: source.datePoll.pollOptionConfigurableByJoinees }
+							: {}),
 						options: (source.datePoll.options ?? []).map((opt) => ({
 							id: opt.id,
 							date: opt.date,

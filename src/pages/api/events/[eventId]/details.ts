@@ -106,6 +106,7 @@ const schema = zod.object({
 					}),
 				)
 				.default([]),
+			pollOptionConfigurableByJoinees: zod.boolean().optional(),
 		})
 		.optional(),
 })
@@ -266,9 +267,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			}
 
 			if (datePoll.isActive) {
+				// Preserve-on-omit: the mobile app sets this too, and an older web tab doesn't send it.
+				const guestOptions = datePoll.pollOptionConfigurableByJoinees ?? (event as any).datePoll?.pollOptionConfigurableByJoinees
 				set.datePoll = {
 					isActive: true,
 					question: datePoll.question || "",
+					...(typeof guestOptions === "boolean" ? { pollOptionConfigurableByJoinees: guestOptions } : {}),
 					options: datePoll.options.map((o) => ({
 						id: o.id,
 						date: o.date,
@@ -286,6 +290,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			} else {
 				// Kept, votes and all, so re-enabling restores the poll as it was.
 				set["datePoll.isActive"] = false
+				if (typeof datePoll.pollOptionConfigurableByJoinees === "boolean") {
+					set["datePoll.pollOptionConfigurableByJoinees"] = datePoll.pollOptionConfigurableByJoinees
+				}
 			}
 		}
 

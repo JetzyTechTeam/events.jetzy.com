@@ -126,6 +126,8 @@ const initialValues = {
     isActive: false,
     question: "",
     options: [] as DatePollOption[],
+    // Same default as the mobile app.
+    pollOptionConfigurableByJoinees: true,
   },
   interests: [] as string[],
 };
@@ -724,6 +726,14 @@ const CreateEventPage = () => {
                         <Button size="sm" bg="transparent" color="white" border="1px dashed #666" width="100%" mt="1" _hover={{ bg: "#1C1F24" }} onClick={() => { setTempPollOption({ id: "", date: "", time: "", label: "" }); onPollModalOpen() }} leftIcon={<PlusSVG />}>
                           Add Date Option
                         </Button>
+                        <Flex align="center" justifyContent="space-between" gap={3} mt={4}>
+                        	<Box>
+                        		<Text className={roboto.className} color="white" fontWeight={500} fontSize="14px" lineHeight="125%">Allow others to add poll options</Text>
+                        		<Text className={roboto.className} fontSize="12px" lineHeight="140%" color="#868686" mt={1}>Guests can suggest another date for everyone to vote on</Text>
+                        	</Box>
+                        	{/* Absent = allowed — the mobile app's rule (`src/lib/date-poll.ts`). */}
+                        	<Switch isChecked={values.datePoll?.pollOptionConfigurableByJoinees !== false} colorScheme="orange" onChange={(e) => setFieldValue("datePoll.pollOptionConfigurableByJoinees", e.target.checked)} />
+                        </Flex>
                       </Box>
                     )}
                   </Box>
