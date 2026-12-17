@@ -163,6 +163,25 @@ export function bookingUnitPrice(booking: { bidAmount?: number | null } | null |
 }
 
 /**
+ * A ticket as a GUEST may receive it: a HIDDEN suggested bid (`bidShowSuggested: false`) is removed.
+ * The page never displays it, but it rode along in the page data and the public event APIs, where
+ * anyone could read the host's private reference. Hosts and admins get the stored ticket untouched.
+ */
+export function guestSafeTicket<T>(ticket: T): T {
+	const t = ticket as any
+	if (!t || t.bidShowSuggested !== false || !("bidSuggested" in t)) return ticket
+	const { bidSuggested: _hidden, ...rest } = t
+	return rest as T
+}
+
+/** The event with `guestSafeTicket` applied to every ticket — for any viewer who can't manage it. */
+export function withGuestSafeTickets<E>(event: E): E {
+	const e = event as any
+	if (!e || !Array.isArray(e.tickets)) return event
+	return { ...e, tickets: e.tickets.map(guestSafeTicket) } as E
+}
+
+/**
  * The bid fields to carry when a stored ticket is mapped into a form or copied (every ticket
  * surface uses this). Only what is SET: no suggestion → no key; shown → no key (absent = show).
  * A form that CLEARS a suggestion sends `bidSuggested: null` itself — this never invents one.

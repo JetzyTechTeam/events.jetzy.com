@@ -9,6 +9,8 @@ import { attachEventViewCounts } from "@/lib/event-view-counts"
 import { getServerSession } from "next-auth"
 import { authOptions } from "../auth/[...nextauth]"
 import { z } from "zod"
+import { canManageEvent } from "@/lib/event-hosts"
+import { withGuestSafeTickets } from "@/lib/ticket-bid"
 
 const validationSchema = z.object({
 	limit: z.number().int().positive().optional(),
@@ -17,6 +19,7 @@ const validationSchema = z.object({
 })
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+	if (req.method !== "GET") return sendResponse(res, null, "Method not allowed", false, ResCode.METHOD_NOT_ALLOWED)
 	await ensureDbConnected()
 	try {
 		// run validation
@@ -48,7 +51,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		const session = await getServerSession(req, res, authOptions)
 		const role = (session?.user as any)?.role
 		const isAdmin = role === "admin" || role === "super admin"
-		const events = isAdmin ? await attachEventViewCounts(foundEvents as any[]) : foundEvents
+		// A hidden suggested bid goes only to the hosts/admins of that event.
+		const viewerId = (session?.user as any)?._id?.toString()
+		const safeEvents = foundEvents.map((e: any) => (canManageEvent(e, viewerId, role) ? e : withGuestSafeTickets(e)))
+		const events = isAdmin ? await attachEventViewCounts(safeEvents as any[]) : safeEvents
 
 		// gt total documents
 		const totalEvents = await Events.countDocuments(query)
