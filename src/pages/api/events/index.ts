@@ -9,8 +9,11 @@ import { authOptions } from "../auth/[...nextauth]"
 import { getEventStatus, sortEvents } from "@/utils/eventSort"
 import { escapeRegExp } from "@/utils/text"
 import { attachEventViewCounts } from "@/lib/event-view-counts"
+import { canManageEvent } from "@/lib/event-hosts"
+import { withGuestSafeTickets } from "@/lib/ticket-bid"
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+	if (req.method !== "GET") return sendResponse(res, null, "Method not allowed", false, ResCode.METHOD_NOT_ALLOWED)
 	try {
 		await ensureDbConnected()
 
@@ -112,7 +115,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
 		// View counts for the cards — admins only, and only for the page being returned. The
 		// field's presence is the gate: everyone else gets the same payload as before.
-		const data = isAdmin ? await attachEventViewCounts(paginated as any[]) : paginated
+		// A hidden suggested bid goes only to the hosts/admins of that event.
+		const viewerId = (session?.user as any)?._id?.toString()
+		const safePage = paginated.map((e: any) => (canManageEvent(e, viewerId, role) ? e : withGuestSafeTickets(e)))
+		const data = isAdmin ? await attachEventViewCounts(safePage as any[]) : safePage
 
 		return res.status(200).json({
 			data,

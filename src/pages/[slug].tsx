@@ -1,5 +1,6 @@
 import type { PublicEventHost } from "@/lib/event-hosts-server"
-import { hostPermissions as resolveHostPermissions, isEventCoHost, isEventHost, type HostPermission } from "@/lib/event-hosts"
+import { canManageEvent, hostPermissions as resolveHostPermissions, isEventCoHost, isEventHost, type HostPermission } from "@/lib/event-hosts"
+import { withGuestSafeTickets } from "@/lib/ticket-bid"
 import { Events } from "@/models/events"
 import { IEvent } from "@/models/events/types"
 import { GetServerSideProps } from "next"
@@ -394,8 +395,14 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 		// ?code= invite gate was removed — it made every guest-facing link a source of dead
 		// links, since owners and admins bypassed it and so never saw the breakage.
 
-		// compress the event data
-		const eventData = JSON.stringify(event.toJSON())
+		const coHostSession = await getServerSession(context.req, context.res, authOptions).catch(() => null)
+		const viewerId = (coHostSession?.user as any)?._id?.toString()
+		const viewerRole = (coHostSession?.user as any)?.role
+
+		// compress the event data. A guest never receives a HIDDEN suggested bid (`withGuestSafeTickets`);
+		// the host and admins keep it — their ticket editor on this page reads it.
+		const eventJson = event.toJSON()
+		const eventData = JSON.stringify(canManageEvent(event as any, viewerId, viewerRole) ? eventJson : withGuestSafeTickets(eventJson))
 
 		// Marketing link from `?mk=` — a lookup only, nothing is counted here (see the client).
 		// Never throws; an unknown tag just means no attribution.
@@ -416,9 +423,6 @@ export const getServerSideProps: GetServerSideProps<any, any> = async (context) 
 		// Co-host roles never ride on the event JSON (`coHostRoles` is select:false). Only a viewer
 		// who IS a co-host costs a lookup; they get their module list, which the page's host tools read.
 		let hostPermissions: HostPermission[] | null = null
-		const coHostSession = await getServerSession(context.req, context.res, authOptions).catch(() => null)
-		const viewerId = (coHostSession?.user as any)?._id?.toString()
-		const viewerRole = (coHostSession?.user as any)?.role
 		if (viewerId && viewerRole !== "admin" && viewerRole !== "super admin" && isEventCoHost(event, viewerId) && !isEventHost({ ownerId: (event as any).ownerId }, viewerId)) {
 			const withRoles = await Events.findById(event._id).select("ownerId coHostIds coHostRoles").lean()
 			const resolved = resolveHostPermissions(withRoles as any, coHostSession?.user as any)

@@ -11,6 +11,7 @@ import { bookingMoneyAmount, bookingMoneyState, canGuestCancel } from "@/lib/boo
 import { isCancelledBooking, isPendingBooking } from "@/lib/booking-status"
 import { getEventStatus, sortEvents } from "@/utils/eventSort"
 import { Types } from "mongoose"
+import { withGuestSafeTickets } from "@/lib/ticket-bid"
 
 export type MyBookingsFilter = "all" | "upcoming" | "past" | "pending" | "confirmed" | "cancelled"
 
@@ -80,7 +81,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			.filter((id) => Types.ObjectId.isValid(id))
 			.map((id) => new Types.ObjectId(id))
 		const events = await Events.find({ _id: { $in: eventIds } }, EVENT_FIELDS).lean()
-		const eventMap = new Map(events.map((e: any) => [String(e._id), e]))
+		// Guest view: a hidden suggested bid never leaves the server.
+		const eventMap = new Map(events.map((e: any) => [String(e._id), withGuestSafeTickets(e)]))
 
 		const now = Date.now()
 
