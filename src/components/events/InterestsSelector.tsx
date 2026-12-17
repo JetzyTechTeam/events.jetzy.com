@@ -10,12 +10,18 @@ type Props = {
 	onChange: (ids: string[]) => void
 	/** Manage Event card style: no inner background box, white "Interests" header + "N Selected" text (Figma). */
 	bare?: boolean
+	/** False = pick only: no "New interest category" / "Add interest" (a FILTER, e.g. the invite search). Default true. */
+	allowCreate?: boolean
+	/** Header label in the default style. Default "Interests". */
+	label?: string
+	/** Caps the open panel's height so it scrolls (inside a modal). */
+	listMaxH?: string
 }
 
 /** Which inline create form is open, if any. */
 type CreateTarget = { kind: 'category' } | { kind: 'sub'; categoryId: string }
 
-export default function InterestsSelector({ selected, onChange, bare = false }: Props) {
+export default function InterestsSelector({ selected, onChange, bare = false, allowCreate = true, label = 'Interests', listMaxH }: Props) {
 	const [categories, setCategories] = React.useState<Category[]>([])
 	// The last unfiltered read — see the note in `loadCategories`.
 	const [allCategories, setAllCategories] = React.useState<Category[]>([])
@@ -358,7 +364,7 @@ export default function InterestsSelector({ selected, onChange, bare = false }: 
 
 			{/* At the TOP, not after the list. There are ~35 categories, so at the bottom this
 			    sat below several screens of chips and a host looking for it never found it. */}
-			<Box pb={3} mb={1} borderBottom={categories.length > 0 ? '1px solid #2E2E2E' : 'none'} display={emptyResult ? 'none' : undefined}>
+			<Box pb={3} mb={1} borderBottom={categories.length > 0 ? '1px solid #2E2E2E' : 'none'} display={emptyResult || !allowCreate ? 'none' : undefined}>
 				{addingCategory ? (
 					renderCreateForm('New interest category')
 				) : (
@@ -405,7 +411,7 @@ export default function InterestsSelector({ selected, onChange, bare = false }: 
 						    search that found nothing is exactly when a host wants to create the thing
 						    they were looking for. So the parent is a picker over the FULL taxonomy
 						    (`allCategories`), not over the empty result. */}
-						{creating ? (
+						{!allowCreate ? null : creating ? (
 							<Box mt={3}>
 								<Text color="#6B6E73" fontSize="xs" mb={1}>Add it under</Text>
 								<Select
@@ -524,7 +530,7 @@ export default function InterestsSelector({ selected, onChange, bare = false }: 
 										{/* First in the row, so it is visible without scanning to the end of a
 										    long category. Dashed and tinted rather than solid: a solid #F79432
 										    chip is what "selected" looks like here. */}
-										{!addingSubHere && (
+										{!addingSubHere && allowCreate && (
 											<Flex
 												as="button"
 												type="button"
@@ -634,7 +640,7 @@ export default function InterestsSelector({ selected, onChange, bare = false }: 
 	return (
 		<Box>
 			<Flex align="center" justify="space-between" mb={2} {...headerProps}>
-				<Text fontWeight="semibold" color="gray.400">Interests</Text>
+				<Text fontWeight="semibold" color="gray.400">{label}</Text>
 				<Flex align="center" gap={3}>
 					{selected.length > 0 && (
 						<Text color="#F79432" fontWeight="semibold" fontSize="sm">{selected.length} Selected</Text>
@@ -643,7 +649,7 @@ export default function InterestsSelector({ selected, onChange, bare = false }: 
 				</Flex>
 			</Flex>
 			{open && (
-				<Box bg="#141619" rounded="xl" px="4" py="2" mb={4}>
+				<Box bg="#141619" rounded="xl" px="4" py="2" mb={4} maxH={listMaxH} overflowY={listMaxH ? 'auto' : undefined}>
 					{list}
 				</Box>
 			)}

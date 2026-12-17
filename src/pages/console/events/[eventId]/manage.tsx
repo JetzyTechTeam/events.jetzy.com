@@ -8,6 +8,8 @@ import { ReferralCodesManager } from "@/components/console/ReferralCodesManager"
 import { MarketingLinksManager } from "@/components/console/MarketingLinksManager"
 import { ticketMemberships, ticketMembershipInterval, ticketMembershipFreeMonths } from "@/lib/premium-bundle"
 import TicketMembershipToggles from "@/components/events/TicketMembershipToggles"
+import InviteUserFilters from "@/components/events/InviteUserFilters"
+import { EMPTY_INVITE_FILTERS, hasInviteFilters, inviteDistanceLabel, inviteFilterParams, type InviteFilterLocation, type InviteUserFilters as InviteUserFilterValues } from "@/lib/invite-user-filters"
 import { SortableTicketList, SortableTicketItem } from "@/components/events/SortableTicketList"
 import { allowPlacesDropdown, buildPlaceSelection, suppressPlacesDropdown } from "@/lib/google-place"
 import { authorizedOnly } from "@/lib/authSession"
@@ -4943,6 +4945,25 @@ function InviteGuestsModal({ inviteGuestsModal, setInviteGuestsModal, event }: {
 	const [searchError, setSearchError] = useState("")
 	const [searchedQuery, setSearchedQuery] = useState("")
 	const [invitingIds, setInvitingIds] = useState<string[]>([])
+	// Location + interest filters (src/lib/invite-user-filters.ts). `searchedFilters` = whether the
+	// shown results were fetched WITH filters, like `searchedQuery`; `hasSearched` makes a filter
+	// change re-run the search instead of leaving stale results under new filters.
+	const [filters, setFilters] = useState<InviteUserFilterValues>(EMPTY_INVITE_FILTERS)
+	const [showFilters, setShowFilters] = useState(false)
+	const [searchedFilters, setSearchedFilters] = useState(false)
+	const [hasSearched, setHasSearched] = useState(false)
+	const [nextPage, setNextPage] = useState<number | null>(null)
+	const [loadingMore, setLoadingMore] = useState(false)
+	const searchSeqRef = useRef(0)
+
+	// The event's own pin, offered as "Near this event". Pre-pin events have no coordinates.
+	const eventLat = Number(event?.coordinates?.lat)
+	const eventLng = Number(event?.coordinates?.long)
+	const eventLocation: InviteFilterLocation | null =
+		event?.coordinates?.lat != null && event?.coordinates?.long != null && Number.isFinite(eventLat) && Number.isFinite(eventLng) && !(eventLat === 0 && eventLng === 0)
+			? { label: String(event?.venueName || event?.location || "the event's location"), lat: eventLat, lng: eventLng }
+			: null
+	const activeFilterCount = (filters.location ? 1 : 0) + (filters.interests.length ? 1 : 0)
 
 	const toast = useToast()
 
@@ -4992,28 +5013,69 @@ function InviteGuestsModal({ inviteGuestsModal, setInviteGuestsModal, event }: {
 		}
 	}
 
-	const handleUserSearch = async (e: React.FormEvent) => {
-		e.preventDefault()
-		if (!userQuery.trim()) return
+	// Page 1 replaces the list, later pages append ("Load more"). Only the newest search may write:
+	// a filter change can fire a search while a slower one is still out.
+	const runUserSearch = async (page: number, queryText: string, activeFilters: InviteUserFilterValues) => {
+		const seq = ++searchSeqRef.current
+		const first = page === 1
 		try {
-			setSearching(true)
+			if (first) setSearching(true)
+			else setLoadingMore(true)
 			setSearchError("")
 			const res = await axios.get(`/api/events/${event._id}/search-users`, {
-				params: { query: userQuery, page: 1, perPage: 20 },
+				params: { query: queryText, page, perPage: 20, ...inviteFilterParams(activeFilters) },
 			})
+			if (seq !== searchSeqRef.current) return
 			const data = res.data
 			const docs = data?.data?.docs || data?.data?.users || data?.data?.data || data?.docs || data?.users || []
-			setUserResults(Array.isArray(docs) ? docs : [])
-			setSearchedQuery(userQuery.trim())
+			const rows = Array.isArray(docs) ? docs : []
+			setUserResults((prev) => {
+				if (first) return rows
+				const seen = new Set(prev.map((u: any) => u._id))
+				return [...prev, ...rows.filter((u: any) => !seen.has(u._id))]
+			})
+			const next = Number(data?.data?.pagination?.nextPage)
+			setNextPage(Number.isFinite(next) && next > page ? next : null)
+			if (first) {
+				setSearchedQuery(queryText)
+				setSearchedFilters(hasInviteFilters(activeFilters))
+			}
 		} catch (err: any) {
+			if (seq !== searchSeqRef.current) return
 			console.error(err)
-			setUserResults([])
-			setSearchedQuery(userQuery.trim())
+			if (first) {
+				setUserResults([])
+				setSearchedQuery(queryText)
+				setSearchedFilters(hasInviteFilters(activeFilters))
+				setNextPage(null)
+			}
 			setSearchError(err?.response?.data?.message || "Couldn't search Jetzy users. Check your connection and try again.")
 		} finally {
-			setSearching(false)
+			if (seq === searchSeqRef.current) {
+				setSearching(false)
+				setLoadingMore(false)
+			}
 		}
 	}
+
+	const handleUserSearch = async (e: React.FormEvent) => {
+		e.preventDefault()
+		// A name, or at least one filter — filters alone list everyone who matches them.
+		if (!userQuery.trim() && !hasInviteFilters(filters)) return
+		setHasSearched(true)
+		await runUserSearch(1, userQuery.trim(), filters)
+	}
+
+	// Changing a filter after a search re-runs it, so the list never sits under filters it wasn't
+	// fetched with. Debounced: ticking several interests is one search, not one per tick.
+	const filtersKey = JSON.stringify(inviteFilterParams(filters))
+	useEffect(() => {
+		if (!hasSearched) return
+		if (!userQuery.trim() && !hasInviteFilters(filters)) return
+		const t = setTimeout(() => { runUserSearch(1, userQuery.trim(), filters) }, 400)
+		return () => clearTimeout(t)
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [filtersKey])
 
 	const handleInviteUser = async (user: any) => {
 		const userId = user._id
@@ -5056,6 +5118,12 @@ function InviteGuestsModal({ inviteGuestsModal, setInviteGuestsModal, event }: {
 			setUserResults([])
 			setSearchError("")
 			setSearchedQuery("")
+			setFilters(EMPTY_INVITE_FILTERS)
+			setShowFilters(false)
+			setSearchedFilters(false)
+			setHasSearched(false)
+			setNextPage(null)
+			searchSeqRef.current += 1
 			setInviteMode("email")
 		}
 	}, [inviteGuestsModal])
@@ -5174,20 +5242,39 @@ function InviteGuestsModal({ inviteGuestsModal, setInviteGuestsModal, event }: {
 											value={userQuery}
 											onChange={(e) => setUserQuery(e.target.value)}
 										/>
-										<Button type="submit" bg="#F79432" color="black" _hover={{ bg: "#f78c22" }} isLoading={searching} minW="80px">
+										<Button
+											type="button"
+											variant="outline"
+											borderColor={activeFilterCount ? "#F79432" : "#3a3a3a"}
+											color={activeFilterCount ? "#F79432" : "gray.300"}
+											_hover={{ bg: "#2a2a2a" }}
+											aria-expanded={showFilters}
+											onClick={() => setShowFilters((v) => !v)}
+											flexShrink={0}
+										>
+											{activeFilterCount ? `Filters (${activeFilterCount})` : "Filters"}
+										</Button>
+										<Button type="submit" bg="#F79432" color="black" _hover={{ bg: "#f78c22" }} isLoading={searching} minW="80px" isDisabled={!userQuery.trim() && !hasInviteFilters(filters)}>
 											Search
 										</Button>
 									</Flex>
 								</form>
+								{showFilters && <InviteUserFilters value={filters} onChange={setFilters} eventLocation={eventLocation} />}
 								<Box maxH="320px" overflowY="auto" display="flex" flexDirection="column" gap={2}>
 									{searching ? (
 										<Text color="gray.400" textAlign="center" py={4}>Searching...</Text>
 									) : searchError ? (
 										<Text color="red.300" textAlign="center" py={4} px={2}>{searchError}</Text>
-									) : userResults.length === 0 && searchedQuery ? (
-										<Text color="gray.500" textAlign="center" py={4}>No users found for &ldquo;{searchedQuery}&rdquo;</Text>
+									) : userResults.length === 0 && (searchedQuery || searchedFilters) ? (
+										<Text color="gray.500" textAlign="center" py={4}>
+											{searchedQuery && searchedFilters
+												? <>No users named &ldquo;{searchedQuery}&rdquo; match these filters</>
+												: searchedQuery
+													? <>No users found for &ldquo;{searchedQuery}&rdquo;</>
+													: "No users match these filters"}
+										</Text>
 									) : userResults.length === 0 ? (
-										<Text color="gray.500" textAlign="center" py={4}>Search for Jetzy users to invite</Text>
+										<Text color="gray.500" textAlign="center" py={4}>Search by name, or use Filters to find people by location or interests</Text>
 									) : (
 										userResults.map((user: any) => (
 											<Flex key={user._id} align="center" justify="space-between" bg="#2a2a2a" p={3} borderRadius="xl" borderWidth="1px" borderColor="#3a3a3a">
@@ -5198,6 +5285,13 @@ function InviteGuestsModal({ inviteGuestsModal, setInviteGuestsModal, event }: {
 													<Box>
 														<Text fontWeight="medium" fontSize="sm">{user.firstName} {user.lastName}</Text>
 														{user.email && <Text fontSize="xs" color="gray.500">{user.email}</Text>}
+														{/* Distance only means "from the picked place" while a location filter is on;
+														    without one the backend measures from the HOST's own profile location. */}
+														{(user.location?.city || (filters.location && inviteDistanceLabel(user.distance))) && (
+															<Text fontSize="xs" color="gray.500">
+																{[user.location?.city, filters.location && inviteDistanceLabel(user.distance) ? `${inviteDistanceLabel(user.distance)} away` : null].filter(Boolean).join(" · ")}
+															</Text>
+														)}
 													</Box>
 												</Flex>
 												<Button
@@ -5213,6 +5307,11 @@ function InviteGuestsModal({ inviteGuestsModal, setInviteGuestsModal, event }: {
 												</Button>
 											</Flex>
 										))
+									)}
+									{!searching && !searchError && nextPage && userResults.length > 0 && (
+										<Button size="sm" variant="ghost" color="gray.300" _hover={{ bg: "#2a2a2a" }} isLoading={loadingMore} onClick={() => runUserSearch(nextPage, searchedQuery, filters)}>
+											Load more
+										</Button>
 									)}
 								</Box>
 							</>

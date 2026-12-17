@@ -114,11 +114,16 @@ export function useCityAutocomplete(apiKey?: string) {
 		setLoading(false)
 	}, [])
 
-	/** Debounced. `countryCode` is ISO-2; results are restricted to it. */
-	const search = React.useCallback((text: string, countryCode?: string) => {
+	/**
+	 * Debounced. `countryCode` is ISO-2; results are restricted to it. Without one nothing is
+	 * searched (the profile form picks a country first) unless `anyCountry` is set — then cities
+	 * worldwide (the invite search's location filter).
+	 */
+	const search = React.useCallback((text: string, countryCode?: string, opts?: { anyCountry?: boolean }) => {
 		if (debounceRef.current) clearTimeout(debounceRef.current)
 		const input = text.trim()
-		if (!input || !countryCode || !serviceRef.current) {
+		const anyCountry = !!opts?.anyCountry
+		if (!input || (!countryCode && !anyCountry) || !serviceRef.current) {
 			queryIdRef.current += 1
 			setPredictions([])
 			setLoading(false)
@@ -133,7 +138,7 @@ export function useCityAutocomplete(apiKey?: string) {
 					{
 						input,
 						types: ["(cities)"],
-						componentRestrictions: { country: countryCode.toLowerCase() },
+						...(countryCode ? { componentRestrictions: { country: countryCode.toLowerCase() } } : {}),
 						...(tokenRef.current ? { sessionToken: tokenRef.current } : {}),
 					},
 					(results: any[]) => {

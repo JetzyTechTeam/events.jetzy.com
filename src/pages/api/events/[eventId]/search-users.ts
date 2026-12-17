@@ -8,12 +8,15 @@ import { ensureDbConnected } from "@/configs/database"
 import { Events } from "@/models/events"
 import { canHost, HOST_FIELDS } from "@/lib/event-hosts"
 import { isJetzyApiFailure, JETZY_NO_TOKEN_MESSAGE, jetzyApiErrorMessage, readJsonSafely } from "@/lib/jetzy-api-error"
+import { readInviteFilterQuery } from "@/lib/invite-user-filters"
 
 const JETZY_API = (process.env.NEXT_PUBLIC_JETZY_API_URL || "https://test.jetzy.com/api").replace(/\/$/, "")
 
 /**
- * GET /api/events/[eventId]/search-users?query=&page=&perPage=
+ * GET /api/events/[eventId]/search-users?query=&page=&perPage=[&location=lat,lng&distance=miles][&interests=id,id]
  * Proxies to Jetzy GET /v2/events/{eventId}/users with the signed-in person's Jetzy token.
+ * The location / interest filters are checked here (`readInviteFilterQuery`) and forwarded as is —
+ * see src/lib/invite-user-filters.ts for what the backend does with them.
  * A failure comes back as `{ status: false, message }` with a message the modal shows as is —
  * never as an empty result, which the modal would render as "No users found".
  */
@@ -46,8 +49,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		return sendResponse(res, null, "You don't have access to invite guests for this event.", false, ResCode.FORBIDDEN)
 	}
 
+	const filters = readInviteFilterQuery(req.query)
+	if ("error" in filters) return sendResponse(res, null, filters.error, false, ResCode.BAD_REQUEST)
+
 	const params = new URLSearchParams({ perPage, page })
 	if (query) params.set("query", query)
+	for (const [key, value] of Object.entries(filters.params)) params.set(key, value)
 
 	const url = `${JETZY_API}/v2/events/${eventId}/users?${params.toString()}`
 
