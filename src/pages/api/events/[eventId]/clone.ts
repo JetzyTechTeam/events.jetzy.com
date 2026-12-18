@@ -8,7 +8,7 @@ import { ensureDbConnected } from "@/configs/database"
 import { getServerSession } from "next-auth"
 import { authOptions } from "../../auth/[...nextauth]"
 import Stripe from "stripe"
-import { ticketMemberships, ticketMembershipFreeMonths } from "@/lib/premium-bundle"
+import { ticketMemberships, ticketMembershipFreeMonths, ticketMembershipFreePeriod } from "@/lib/premium-bundle"
 import { ticketQuantityLimit } from "@/lib/ticket-quantity"
 import { ticketBidFields } from "@/lib/ticket-bid"
 import { buildUniqueSlug } from "@/lib/event-slug"
@@ -119,6 +119,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 				...(ticket.membershipInterval !== undefined ? { membershipInterval: ticket.membershipInterval } : {}),
 				...(ticketMembershipFreeMonths(ticket as any) > 0
 					? { membershipFreeMonths: ticketMembershipFreeMonths(ticket as any) }
+					: {}),
+				...(ticketMembershipFreePeriod(ticket as any).days
+					? { membershipFreeDays: ticketMembershipFreePeriod(ticket as any).days }
 					: {}),
 				includesPremium: ticketMemberships(ticket as any).includes("premium"),
 				// A ticket that takes bids still takes them in the copy (v1 min/max not carried).

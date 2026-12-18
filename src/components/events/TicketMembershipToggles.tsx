@@ -1,5 +1,5 @@
 import React from "react"
-import { Box, Checkbox, Flex, FormControl, FormLabel, Input, Text } from "@chakra-ui/react"
+import { Box, Checkbox, Flex, FormControl, FormLabel, Select, Text } from "@chakra-ui/react"
 import { MEMBERSHIPS, MEMBERSHIP_KEYS, membershipLabelList, type MembershipKey } from "@/lib/memberships"
 import {
 	MAX_MEMBERSHIP_FREE_MONTHS,
@@ -7,9 +7,18 @@ import {
 	bundleFreeTicketNotice,
 	splitBundleCharges,
 	bundleFreeTrialTicketNotice,
-	freeMonthsLabel,
 } from "@/lib/premium-bundle"
-import { blurOnWheel } from "@/lib/number-input"
+import {
+	CONCIERGE_DEFAULT_FREE_DAYS,
+	TICKET_FREE_DAY_OPTIONS,
+	freePeriodFromKey,
+	freePeriodKey,
+	freePeriodLabel,
+	hasFreePeriod,
+	largerFreePeriod,
+	normalizeFreePeriod,
+	type FreePeriod,
+} from "@/lib/free-period"
 import { planPriceForInterval, useMembershipPlans } from "@/hooks/usePremiumPlan"
 
 /**
@@ -49,9 +58,9 @@ type Props = {
 	/** Billing interval sold with this ticket. Undefined means monthly. */
 	interval?: string
 	onIntervalChange?: (next: string) => void
-	/** Free months given with no code typed. Undefined/0 means none. */
-	freeMonths?: number
-	onFreeMonthsChange?: (next: number) => void
+	/** Free period given with no code typed — months OR days (`src/lib/free-period.ts`). Empty means none. */
+	freePeriod?: FreePeriod
+	onFreePeriodChange?: (next: FreePeriod) => void
 }
 
 const money = (n: number) =>
@@ -66,13 +75,24 @@ const TicketMembershipToggles: React.FC<Props> = ({
 	price,
 	interval,
 	onIntervalChange,
-	freeMonths,
-	onFreeMonthsChange,
+	freePeriod,
+	onFreePeriodChange,
 }) => {
 	const chosenInterval = interval === "year" ? "year" : "month"
 	const selected = value || []
-	const chosenFreeMonths = Math.min(Math.max(Math.floor(Number(freeMonths) || 0), 0), MAX_MEMBERSHIP_FREE_MONTHS)
-	const showFreeMonths = !!onFreeMonthsChange && selected.length > 0
+	const chosenFree = normalizeFreePeriod(
+		freePeriod?.months ? { months: Math.min(freePeriod.months, MAX_MEMBERSHIP_FREE_MONTHS) } : freePeriod,
+	)
+	const hasChosenFree = hasFreePeriod(chosenFree)
+	const showFreePeriod = !!onFreePeriodChange && selected.length > 0
+	// What a NEW member gets on each membership: the host's period, or — when the host set none —
+	// Concierge's standing 14 days for first-time members (`resolveFreePeriodForKey`).
+	const lineFree = (key: MembershipKey): { period: FreePeriod; newMembersOnly: boolean } =>
+		hasChosenFree
+			? { period: chosenFree, newMembersOnly: false }
+			: key === "concierge"
+				? { period: { days: CONCIERGE_DEFAULT_FREE_DAYS }, newMembersOnly: true }
+				: { period: {}, newMembersOnly: false }
 
 	const { plans, isLoading: plansLoading } = useMembershipPlans(ALL_KEYS)
 	const planOf = (key: MembershipKey) => plans[ALL_KEYS.indexOf(key)]
@@ -127,8 +147,14 @@ const TicketMembershipToggles: React.FC<Props> = ({
 	const allPricesKnown = lines.every((line) => line.amount != null)
 	const ticketPrice = Number(price) > 0 ? Number(price) : 0
 	const dueToday = allPricesKnown
-		? ticketPrice + (chosenFreeMonths > 0 ? 0 : lines.reduce((sum, line) => sum + (line.amount || 0), 0))
+		? ticketPrice + lines.reduce((sum, line) => sum + (hasFreePeriod(lineFree(line.key).period) ? 0 : line.amount || 0), 0)
 		: null
+	// Every charged membership starts free (host period or the Concierge default) — on a $0 ticket
+	// that means nothing is charged at checkout, only a card saved.
+	const everyLineFree = lines.length > 0 && lines.every((line) => hasFreePeriod(lineFree(line.key).period))
+	const longestLineFree = lines.reduce<FreePeriod>((best, line) => largerFreePeriod(best, lineFree(line.key).period), {})
+	const sellsConcierge = chargedKeys.includes("concierge")
+	const otherCharged = chargedKeys.filter((key) => key !== "concierge")
 
 	const segment = (option: "month" | "year", key: MembershipKey) => {
 		const plan = planOf(key)
@@ -293,35 +319,48 @@ const TicketMembershipToggles: React.FC<Props> = ({
 			{/* Free months given to EVERY buyer of this ticket, with no code typed. The other
 			    source of the same gift is a referral code, and the larger of the two wins — said
 			    here so a host running both doesn't expect them to add up. */}
-			{showFreeMonths && (
+			{showFreePeriod && (
 				<Box mt={4}>
 					<FormLabel mb={1} fontSize="13px">
-						Free months included
+						Free period included
 					</FormLabel>
-					<Input
-						type="number"
-						min={0}
-						max={MAX_MEMBERSHIP_FREE_MONTHS}
-						step={1}
-						// Same guard the price and capacity inputs use: a scroll over a focused
-						// number field silently changes it, and here that changes what buyers pay.
-						onWheel={blurOnWheel}
-						value={chosenFreeMonths === 0 ? "" : String(chosenFreeMonths)}
-						placeholder="0"
-						maxW="120px"
+					{/* A select, not a number box: the period is months OR days (Concierge's trial is
+					    14 days, CEO 2026-12-18), and a list can't be nudged by a stray scroll. */}
+					<Select
+						value={freePeriodKey(chosenFree)}
+						maxW="200px"
 						bg="#090C10"
 						borderColor="#444"
 						color="white"
 						sx={{ "@media screen and (max-width: 47.99em)": { height: "48px" } }}
-						onChange={(e) => {
-							const next = Math.floor(Number(e.target.value))
-							onFreeMonthsChange?.(Number.isFinite(next) && next > 0 ? Math.min(next, MAX_MEMBERSHIP_FREE_MONTHS) : 0)
-						}}
-					/>
+						onChange={(e) => onFreePeriodChange?.(freePeriodFromKey(e.target.value))}
+					>
+						<option value="" style={{ background: "#090C10" }}>None</option>
+						{TICKET_FREE_DAY_OPTIONS.map((days) => (
+							<option key={`d${days}`} value={`d${days}`} style={{ background: "#090C10" }}>
+								{freePeriodLabel({ days })}
+							</option>
+						))}
+						{Array.from({ length: MAX_MEMBERSHIP_FREE_MONTHS }, (_, i) => i + 1).map((months) => (
+							<option key={`m${months}`} value={`m${months}`} style={{ background: "#090C10" }}>
+								{freePeriodLabel({ months })}
+							</option>
+						))}
+						{/* A stored value outside the list (e.g. days written by another client) still shows. */}
+						{hasChosenFree && !chosenFree.months && !(TICKET_FREE_DAY_OPTIONS as readonly number[]).includes(chosenFree.days || 0) && (
+							<option value={freePeriodKey(chosenFree)} style={{ background: "#090C10" }}>
+								{freePeriodLabel(chosenFree)}
+							</option>
+						)}
+					</Select>
 					<Text fontSize="12px" color="#868686" mt={2} lineHeight="140%">
-						{chosenFreeMonths > 0
-							? `Every buyer gets ${freeMonthsLabel(chosenFreeMonths)} of ${sellingLabel} free — no code needed — then it renews at the normal rate. A referral code that also gives free months doesn't add to this; whichever offer is larger applies.`
-							: `Leave blank to charge for ${sellingLabel} from the start.`}
+						{hasChosenFree
+							? `Every buyer gets ${freePeriodLabel(chosenFree)} of ${sellingLabel} free — no code needed — then it renews at the normal rate. A referral code that also gives free months doesn't add to this; whichever offer is larger applies.`
+							: sellsConcierge
+								? `With None, first-time ${MEMBERSHIPS.concierge.label} members still get ${CONCIERGE_DEFAULT_FREE_DAYS} days free (the standard Jetzy Select trial); returning members pay from the start.${
+										otherCharged.length ? ` ${membershipLabelList(otherCharged)} is charged from the start.` : ""
+									}`
+								: `None charges for ${sellingLabel} from the start.`}
 					</Text>
 				</Box>
 			)}
@@ -341,11 +380,13 @@ const TicketMembershipToggles: React.FC<Props> = ({
 							<Text color="#D6D6D6">
 								{MEMBERSHIPS[line.key].label}{" "}
 								<Text as="span" color="#9C9C9C">
-									({chosenFreeMonths > 0 ? `${freeMonthsLabel(chosenFreeMonths)} free` : `first ${line.interval === "year" ? "year" : "month"}`})
+									({hasFreePeriod(lineFree(line.key).period)
+										? `${freePeriodLabel(lineFree(line.key).period)} free${lineFree(line.key).newMembersOnly ? " for new members" : ""}`
+										: `first ${line.interval === "year" ? "year" : "month"}`})
 								</Text>
 							</Text>
 							<Text textAlign="right">
-								{chosenFreeMonths > 0
+								{hasFreePeriod(lineFree(line.key).period)
 									? `$0, then ${line.label || "the normal rate"}`
 									: line.amount != null
 										? money(line.amount)
@@ -390,7 +431,9 @@ const TicketMembershipToggles: React.FC<Props> = ({
 					{/* With free months on a $0 ticket nothing is charged at checkout at all, so
 					    "non-members will be charged for the membership only" would be false. The
 					    buyer is still sent to Stripe — for a card, not for money. */}
-					{chosenFreeMonths > 0 ? bundleFreeTrialTicketNotice(selected, chosenFreeMonths) : bundleFreeTicketNotice(selected)}
+					{everyLineFree
+						? `${bundleFreeTrialTicketNotice(selected, longestLineFree)}${hasChosenFree ? "" : " (The Concierge free days are for first-time members; returning members pay for it.)"}`
+						: bundleFreeTicketNotice(selected)}
 				</Text>
 			)}
 		</FormControl>

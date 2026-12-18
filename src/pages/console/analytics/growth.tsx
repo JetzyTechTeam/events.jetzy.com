@@ -64,6 +64,7 @@ type MembershipRow = {
 	referralCode: string
 	mobileReferralCode: string
 	trialMonths: number
+	trialDays?: number
 	trialEndsAt: string | null
 	event: string
 	bookingRef: string
@@ -443,7 +444,7 @@ export default function GrowthAnalytics() {
 																<Td color="#D6D6D6">{r.amount != null ? `${money(r.amount)}/${r.interval || "month"}` : r.interval || "—"}</Td>
 																<Td color="#F5C518" fontFamily="mono" fontSize="xs">{r.inviteCode || r.referralCode || r.mobileReferralCode || "—"}</Td>
 																<Td color="#9C9C9C" fontSize="xs">
-																	{r.trialEndsAt ? `${day(r.trialEndsAt)}${r.trialMonths ? ` (${r.trialMonths} mo)` : ""}` : "—"}
+																	{r.trialEndsAt ? `${day(r.trialEndsAt)}${r.trialMonths ? ` (${r.trialMonths} mo)` : r.trialDays ? ` (${r.trialDays} days)` : ""}` : "—"}
 																</Td>
 																<Td color="#9C9C9C" fontSize="xs">
 																	{r.event || "—"}

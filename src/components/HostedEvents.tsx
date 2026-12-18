@@ -506,6 +506,7 @@ export default function HostedEvents({ event, announcements = [], hostPermission
 				memberships: ticketMemberships(ticket),
 				membershipInterval: ticket.membershipInterval,
 				membershipFreeMonths: ticket.membershipFreeMonths,
+				membershipFreeDays: ticket.membershipFreeDays,
 				// Same preserve rule as the interval and free months above — without it the
 				// inline editor shows "unlimited" and the next save removes the host's cap.
 				quantity: ticket.quantity,
@@ -636,6 +637,7 @@ export default function HostedEvents({ event, announcements = [], hostPermission
 				...((t as any).memberships !== undefined ? { memberships: (t as any).memberships } : {}),
 				...((t as any).membershipInterval !== undefined ? { membershipInterval: (t as any).membershipInterval } : {}),
 				...((t as any).membershipFreeMonths !== undefined ? { membershipFreeMonths: Number((t as any).membershipFreeMonths) || 0 } : {}),
+				...((t as any).membershipFreeDays !== undefined ? { membershipFreeDays: Number((t as any).membershipFreeDays) || 0 } : {}),
 				// Takes bids ("name your price") — sent only when set; "fixed" turns bidding off.
 				...((t as any).pricingMode !== undefined
 					? {

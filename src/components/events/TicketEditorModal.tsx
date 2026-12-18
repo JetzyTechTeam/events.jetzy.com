@@ -22,7 +22,7 @@ import {
 
 import RichTextEditor from "@/components/misc/RichTextEditor"
 import TicketMembershipToggles from "@/components/events/TicketMembershipToggles"
-import { ticketMemberships, ticketMembershipInterval, ticketMembershipFreeMonths } from "@/lib/premium-bundle"
+import { ticketMemberships, ticketMembershipInterval, ticketMembershipFreePeriod } from "@/lib/premium-bundle"
 import { isBelowStripeMinimum, BELOW_MIN_PRICE_MESSAGE } from "@/lib/ticket-pricing"
 import { blurOnWheel } from "@/lib/number-input"
 import { ticketQuantityLimit } from "@/lib/ticket-quantity"
@@ -394,8 +394,8 @@ export default function TicketEditorModal({
 								price={Number(ticket.price)}
 								interval={ticketMembershipInterval(ticket as any)}
 								onIntervalChange={(membershipInterval) => onTicketChange({ ...ticket, membershipInterval } as any)}
-								freeMonths={ticketMembershipFreeMonths(ticket as any)}
-								onFreeMonthsChange={(membershipFreeMonths) => onTicketChange({ ...ticket, membershipFreeMonths } as any)}
+								freePeriod={ticketMembershipFreePeriod(ticket as any)}
+								onFreePeriodChange={(period) => onTicketChange({ ...ticket, membershipFreeMonths: period.months || 0, membershipFreeDays: period.days || 0 } as any)}
 							/>
 						</Box>
 					)}

@@ -1,5 +1,5 @@
 import Stripe from "stripe"
-import { ticketMemberships, ticketMembershipFreeMonths } from "@/lib/premium-bundle"
+import { ticketMemberships, ticketMembershipFreeMonths, ticketMembershipFreePeriod } from "@/lib/premium-bundle"
 import { sanitizeMembershipKeys } from "@/lib/memberships"
 import { ticketQuantityLimit } from "@/lib/ticket-quantity"
 import { bidSuggestedValue, isBidTicket } from "@/lib/ticket-bid"
@@ -19,6 +19,8 @@ export type IncomingTicket = {
 	memberships?: string[]
 	membershipInterval?: "month" | "year"
 	membershipFreeMonths?: number
+	/** Free days instead of months; setting either unit > 0 zeroes the other. */
+	membershipFreeDays?: number
 	/** @deprecated legacy mirror of `memberships` */
 	includesPremium?: boolean
 	/** "bid" = this ticket also takes bids; "fixed" turns that off; absent = unchanged. */
@@ -146,12 +148,23 @@ export async function resolveTickets(existingTickets: any[] | undefined, tickets
 			// hand-crafted 999 can't be stored and later quoted to a buyer as their free period.
 			// `0` is stored as 0 rather than dropped: a host clearing the field is saying "no
 			// months", which must overwrite the value that was there.
-			const resolvedMembershipFreeMonths =
+			let resolvedMembershipFreeMonths =
 				ticket.membershipFreeMonths !== undefined
 					? ticketMembershipFreeMonths({ membershipFreeMonths: ticket.membershipFreeMonths })
 					: existing?.membershipFreeMonths !== undefined
 						? ticketMembershipFreeMonths(existing)
 						: undefined
+			// Free DAYS — the same preserve-on-omit + clamp. The two units are exclusive: a positive
+			// value SENT for one zeroes the other, so "14 days" replaces "2 months" and back. A client
+			// that only knows months (the mobile app) and omits days leaves a stored day count alone.
+			let resolvedMembershipFreeDays =
+				ticket.membershipFreeDays !== undefined
+					? ticketMembershipFreePeriod({ membershipFreeDays: ticket.membershipFreeDays }).days || 0
+					: existing?.membershipFreeDays !== undefined
+						? ticketMembershipFreePeriod({ membershipFreeDays: existing.membershipFreeDays }).days || 0
+						: undefined
+			if (Number(ticket.membershipFreeMonths) > 0 && resolvedMembershipFreeDays !== undefined) resolvedMembershipFreeDays = 0
+			if (Number(ticket.membershipFreeDays) > 0 && resolvedMembershipFreeMonths !== undefined) resolvedMembershipFreeMonths = 0
 
 			return {
 				...(existing ? { _id: existing._id } : {}),
@@ -166,6 +179,7 @@ export async function resolveTickets(existingTickets: any[] | undefined, tickets
 				memberships: resolvedMemberships,
 				...(!bid && resolvedMembershipInterval !== undefined ? { membershipInterval: resolvedMembershipInterval } : {}),
 				...(!bid && resolvedMembershipFreeMonths !== undefined ? { membershipFreeMonths: resolvedMembershipFreeMonths } : {}),
+				...(!bid && resolvedMembershipFreeDays !== undefined ? { membershipFreeDays: resolvedMembershipFreeDays } : {}),
 				// Written alongside the array purely so the mobile app and any older reader still
 				// see a bundled Premium ticket. The array is the authority.
 				includesPremium: resolvedMemberships.includes("premium"),

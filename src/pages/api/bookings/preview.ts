@@ -54,6 +54,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 					amount: row.amount,
 					interval: row.interval,
 					trialMonths: row.trialMonths,
+					trialDays: row.trialDays,
 					...(row.upgradeFrom?.paidThrough ? { upgradeFrom: { paidThrough: row.upgradeFrom.paidThrough } } : {}),
 				})),
 				canCancel: eligibility.allowed,

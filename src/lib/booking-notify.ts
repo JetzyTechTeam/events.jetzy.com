@@ -118,6 +118,7 @@ export async function notifyApprovalRequest(args: {
 		amount: number
 		interval: string
 		trialMonths?: number
+		trialDays?: number
 		renewalAmount?: number
 		upgradePaidThrough?: string
 	}>

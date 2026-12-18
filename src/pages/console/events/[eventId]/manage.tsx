@@ -236,6 +236,7 @@ const mapEventTicket = (ticket: any) => ({
 	// of them would write that loss back on the next save.
 	membershipInterval: ticket.membershipInterval,
 	membershipFreeMonths: ticket.membershipFreeMonths,
+	membershipFreeDays: ticket.membershipFreeDays,
 	quantity: ticket.quantity,
 	includesPremium: ticketMemberships(ticket).includes("premium"),
 	// Bid ticket — dropping these would turn it back into a fixed-price ticket on the next save.
@@ -271,6 +272,7 @@ const mapDraftTicket = (t: any) => ({
 	memberships: ticketMemberships(t),
 	membershipInterval: t.membershipInterval,
 	membershipFreeMonths: t.membershipFreeMonths,
+	membershipFreeDays: t.membershipFreeDays,
 	quantity: t.quantity,
 	includesPremium: ticketMemberships(t).includes("premium"),
 	...ticketBidFields(t),

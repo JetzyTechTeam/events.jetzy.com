@@ -17,6 +17,7 @@
  */
 
 import { MEMBERSHIPS, isMembershipKey, membershipLabelList, type MembershipKey } from "@/lib/memberships"
+import { freePeriodFromRow, freePeriodLabel, freePeriodRowFields, hasFreePeriod } from "@/lib/free-period"
 
 /** The fields of a booking membership row these helpers read. Any superset works. */
 export type DisplayMembershipRow = {
@@ -25,6 +26,8 @@ export type DisplayMembershipRow = {
 	amount?: number
 	interval?: string
 	trialMonths?: number
+	/** Free DAYS instead of months (Concierge's 14-day default). */
+	trialDays?: number
 	renewalAmount?: number
 	subscriptionId?: string
 	upgradeFrom?: { subscriptionId?: string; paidThrough?: string } | null
@@ -82,8 +85,8 @@ export const membershipRowKind = (row: DisplayMembershipRow, rows: DisplayMember
 	if (row.upgradeFrom && (row.upgradeFrom.subscriptionId || row.upgradeFrom.paidThrough)) return "upgrade"
 	if (includingRow(row, rows)) return "included"
 	if (row.status === "failed") return "failed"
-	if (row.status === "active" && !row.subscriptionId && !(Number(row.amount) > 0) && !(Number(row.trialMonths) > 0)) return "held"
-	if (Number(row.trialMonths) > 0) return "trial"
+	if (row.status === "active" && !row.subscriptionId && !(Number(row.amount) > 0) && !hasFreePeriod(freePeriodFromRow(row))) return "held"
+	if (hasFreePeriod(freePeriodFromRow(row))) return "trial"
 	return "new"
 }
 
@@ -126,9 +129,8 @@ export const membershipRowSummary = (row: DisplayMembershipRow, rows: DisplayMem
 		case "held":
 			return "already a member — not charged"
 		case "trial": {
-			const months = Number(row.trialMonths)
 			const then = Number(row.renewalAmount) > 0 ? `, then $${Number(row.renewalAmount).toFixed(2)}/${periodWord(row.interval)}` : ""
-			return `${months} ${months === 1 ? "month" : "months"} free${then}`
+			return `${freePeriodLabel(freePeriodFromRow(row))} free${then}`
 		}
 		case "failed":
 			return `first ${periodWord(row.interval)} — not started`
@@ -215,7 +217,7 @@ export const membershipRowsForEmail = (rows: DisplayMembershipRow[]) =>
 			receiptLabel: membershipRowName(row),
 			amount: Number(row.amount) || 0,
 			interval: row.interval || "month",
-			...(Number(row.trialMonths) > 0 ? { trialMonths: Number(row.trialMonths), renewalAmount: Number(row.renewalAmount) || 0 } : {}),
+			...(hasFreePeriod(freePeriodFromRow(row)) ? { ...freePeriodRowFields(freePeriodFromRow(row)), renewalAmount: Number(row.renewalAmount) || 0 } : {}),
 			...(row.upgradeFrom?.paidThrough ? { upgradePaidThrough: String(row.upgradeFrom.paidThrough) } : {}),
 		}
 	})

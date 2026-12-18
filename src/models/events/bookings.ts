@@ -39,6 +39,8 @@ const bookingMembershipSchema = new Schema(
 		 * change the deal the buyer was quoted.
 		 */
 		trialMonths: { type: Number, required: false },
+		/** Free DAYS instead of months (Concierge's 14-day default). Never both — `src/lib/free-period.ts`. */
+		trialDays: { type: Number, required: false },
 		/** What it renews at after the free months. `amount` is 0 on those, being money moved. */
 		renewalAmount: { type: Number, required: false },
 		/**

@@ -7,6 +7,7 @@ import { eventHasAnyPremiumTicket, selectionMemberships, ticketMembershipInterva
 import { findOrderReactivations, findOrderUpgrades } from "@/lib/membership-upgrade"
 import { getMembershipTicketAllowances } from "@/lib/premium-ticket-limit"
 import { MEMBERSHIPS, MEMBERSHIP_KEYS, type MembershipKey } from "@/lib/memberships"
+import { hasEverHadMembershipByEmail } from "@/lib/premium"
 
 /**
  * "Does this email already have Jetzy Premium?"
@@ -129,6 +130,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		const reactivations = (await findOrderReactivations(String(email), eventKeys.filter((key) => own.includes(key)))).map(
 			(r) => ({ key: r.key, interval: r.interval }),
 		)
+		// Concierge's 14-day first-timer default (`resolveFreePeriodForKey`): the SAME Stripe test
+		// `api/checkout` runs, so the modal never promises 14 free days checkout won't give.
+		// A yes/no only — nothing about the history leaves this unauthenticated endpoint.
+		const conciergeFirstTime =
+			eventKeys.includes("concierge") && !own.includes("concierge")
+				? !(await hasEverHadMembershipByEmail(String(email), "concierge"))
+				: false
 
 		return sendResponse(
 			res,
@@ -141,6 +149,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 				includedWith,
 				upgrades,
 				reactivations,
+				conciergeFirstTime,
 				sellsPremium: true,
 				// How many tickets of each membership this address may still buy FOR THIS EVENT.
 				allowances: MEMBERSHIP_KEYS.reduce((acc, key) => {

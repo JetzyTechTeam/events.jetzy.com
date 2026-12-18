@@ -7,7 +7,8 @@ import { sendGAEvent } from "@next/third-parties/google"
 import { AUTH_HOLD_DAYS, selectionRequiresApproval } from "@/lib/ticket-approval"
 import { BID_APPROVAL_NOTICE, isBidOrderRow } from "@/lib/ticket-bid"
 import { buildTicketPricing } from "@/lib/ticket-pricing"
-import { membershipQuantityInSelection, premiumAllowanceMessage, resolveFreeMonthsForKey, selectionMemberships, splitBundleCharges, selectionMembershipFreeMonths, selectionMembershipInterval, ticketMemberships } from "@/lib/premium-bundle"
+import { membershipQuantityInSelection, premiumAllowanceMessage, resolveFreePeriodForKey, selectionMemberships, splitBundleCharges, selectionMembershipFreeMonths, selectionMembershipFreePeriod, selectionMembershipInterval, ticketMemberships } from "@/lib/premium-bundle"
+import { freePeriodEndsAt, freePeriodFromRow, freePeriodLabel, freePeriodRowFields, hasFreePeriod, largerFreePeriod, type FreePeriod } from "@/lib/free-period"
 import { REFERRAL_NOT_FOR_SELECTION_MESSAGE, referralAppliesToAllTickets, referralCoversTicket, referralEligibleSubtotal } from "@/lib/referral-ticket-scope"
 import { MEMBERSHIPS, isMembershipKey, membershipLabelList, sanitizeMembershipKeys, type MembershipKey } from "@/lib/memberships"
 import { membershipIncludesLine } from "@/lib/booking-membership-display"
@@ -174,6 +175,8 @@ export default function EventCheckoutModel({ event, eventData }: { event: string
 	const [includedWithByEmail, setIncludedWithByEmail] = useState<Partial<Record<MembershipKey, MembershipKey>>>({})
 	// Memberships this address pays for MONTHLY that a yearly ticket moves onto yearly billing.
 	const [upgradesByEmail, setUpgradesByEmail] = useState<MembershipKey[]>([])
+	// Concierge's 14-day default is for first-time members — answered by /api/premium/check-email.
+	const [conciergeFirstTimeByEmail, setConciergeFirstTimeByEmail] = useState(false)
 	// Memberships this address has CANCELLED that this purchase switches back on (renewing again).
 	const [reactivationsByEmail, setReactivationsByEmail] = useState<Array<{ key: MembershipKey; interval: string }>>([])
 	const [checkingPremiumEmail, setCheckingPremiumEmail] = useState(false)
@@ -233,19 +236,25 @@ export default function EventCheckoutModel({ event, eventData }: { event: string
 	// A scoped code only gives its months through a covered ticket that sells this membership.
 	const referralCoversKey = (key: MembershipKey) =>
 		tickets.some((t) => ticketMemberships(t as any).includes(key) && referralCoversTicket(referralScope, (t as any).id))
-	// An upgrader pays the yearly price — free months are for NEW members (CEO, 2026-10-19).
-	const freeMonthsFor = (key: MembershipKey) =>
+	// The ticket's free period in months OR days (`src/lib/free-period.ts`).
+	const ticketFreePeriod = selectionMembershipFreePeriod(tickets as any)
+	// An upgrader pays the yearly price — free time is for NEW members (CEO, 2026-10-19).
+	// `conciergeFirstTimeByEmail` comes from /api/premium/check-email — the same Stripe test
+	// `api/checkout` runs for Concierge's 14-day first-timer default; false until the email is checked.
+	const freePeriodFor = (key: MembershipKey): FreePeriod =>
 		chargedKeys.includes(key) && !upgradeKeys.includes(key)
-			? resolveFreeMonthsForKey(key, ticketFreeMonths, referralCoversKey(key) ? appliedReferralFreeMonths : 0)
-			: 0
-	// The largest offer on this order, for the sentences that speak about the order as a whole.
-	const appliedFreeMonths = Math.max(0, ...chargedKeys.map(freeMonthsFor))
+			? resolveFreePeriodForKey(key, ticketFreePeriod, referralCoversKey(key) ? appliedReferralFreeMonths : 0, {
+					conciergeFirstTime: conciergeFirstTimeByEmail,
+				})
+			: {}
+	// The longest offer on this order, for the sentences that speak about the order as a whole.
+	const appliedFreePeriod = chargedKeys.reduce<FreePeriod>((best, key) => largerFreePeriod(best, freePeriodFor(key)), {})
 	// The memberships actually being GIVEN AWAY, so a sentence about the gift can't name one
 	// the buyer is paying full price for.
-	const giftedChargedKeys = chargedKeys.filter((key) => freeMonthsFor(key) > 0)
+	const giftedChargedKeys = chargedKeys.filter((key) => hasFreePeriod(freePeriodFor(key)))
 	// Memberships still being PAID for today. A gifted one is charged nothing now, so it is
 	// neither part of the hold nor part of "due today" — saying otherwise overstates both.
-	const paidChargedKeys = chargedKeys.filter((key) => freeMonthsFor(key) === 0)
+	const paidChargedKeys = chargedKeys.filter((key) => !hasFreePeriod(freePeriodFor(key)))
 	const recurringPreview = chargedKeys
 		.map((key) => membershipPlans.find((plan) => plan.key === key))
 		.filter((plan): plan is NonNullable<typeof plan> => !!plan)
@@ -258,12 +267,13 @@ export default function EventCheckoutModel({ event, eventData }: { event: string
 			// `amount` stays the real recurring price so it can be disclosed; `trialMonths` is
 			// what keeps it out of `dueToday`. Per key, because a ticket selling both products
 			// may give free months on one and charge for the other.
-			...(freeMonthsFor(plan.key) > 0 ? { trialMonths: freeMonthsFor(plan.key) } : {}),
+			...freePeriodRowFields(freePeriodFor(plan.key)),
 		}))
-	// "$20/month", or "$20/month after 2 free months" when a referral code gave them away.
-	const renewalPhrase = (m: { amount: number; interval: string; trialMonths?: number }) => {
+	// "$20/month", or "$20/month after 14 free days" / "after 2 free months" when time is given away.
+	const renewalPhrase = (m: { amount: number; interval: string; trialMonths?: number; trialDays?: number }) => {
 		const rate = `${m.amount.toLocaleString("en-US", { style: "currency", currency: "usd" })}/${m.interval}`
-		return m.trialMonths ? `${rate} after ${m.trialMonths} free ${m.trialMonths === 1 ? "month" : "months"}` : rate
+		const free = freePeriodFromRow(m)
+		return hasFreePeriod(free) ? `${rate} after ${freePeriodLabel(free)} free` : rate
 	}
 	const pricing = buildTicketPricing({
 		subtotal: selectionTotal,
@@ -855,6 +865,7 @@ export default function EventCheckoutModel({ event, eventData }: { event: string
 			if (requestId !== premiumCheckIdRef.current) return
 			setHeldByEmail(result?.status ? sanitizeMembershipKeys(result?.data?.held) : [])
 			setUpgradesByEmail(result?.status ? sanitizeMembershipKeys(result?.data?.upgrades) : [])
+			setConciergeFirstTimeByEmail(!!(result?.status && result?.data?.conciergeFirstTime))
 			setReactivationsByEmail(
 				result?.status && Array.isArray(result?.data?.reactivations)
 					? result.data.reactivations.filter((r: any) => isMembershipKey(r?.key)).map((r: any) => ({ key: r.key, interval: String(r.interval || "month") }))
@@ -889,6 +900,7 @@ export default function EventCheckoutModel({ event, eventData }: { event: string
 			// for real either way.
 			setHeldByEmail([])
 			setUpgradesByEmail([])
+			setConciergeFirstTimeByEmail(false)
 			setReactivationsByEmail([])
 			// Leave the allowance unknown rather than guessing — the server enforces it, and
 			// blocking a legitimate buyer on a failed lookup would be worse than a rejected
@@ -1139,12 +1151,12 @@ export default function EventCheckoutModel({ event, eventData }: { event: string
 														? `Your card will be held for your bid of ${pricing.total.toLocaleString("en-US", { style: "currency", currency: "usd" })}. You're charged only if the host accepts your bid; otherwise the hold is released automatically within ${AUTH_HOLD_DAYS} days. ${BID_APPROVAL_NOTICE}`
 														: selectionTotal <= 0
 														? giftedChargedKeys.length > 0
-															? `Your registration is subject to host approval. Nothing is charged now — your ${membershipLabelList(giftedChargedKeys)} is free for ${appliedFreeMonths} ${appliedFreeMonths === 1 ? "month" : "months"} — but we'll ask for a card so it continues afterwards rather than stopping.`
+															? `Your registration is subject to host approval. Nothing is charged now — your ${membershipLabelList(giftedChargedKeys)} is free for ${freePeriodLabel(appliedFreePeriod)} — but we'll ask for a card so it continues afterwards rather than stopping.`
 															: "Your registration is subject to host approval."
 														: paidChargedKeys.length > 0
 															? `Your card will be authorized for ${(pricing.dueToday ?? pricing.total).toLocaleString("en-US", { style: "currency", currency: "usd" })} now to cover your ticket and first ${bundleInterval === "year" ? "year" : "month"} of ${membershipLabelList(paidChargedKeys)}. You are only charged and subscribed if approved; otherwise, the hold is automatically released within ${AUTH_HOLD_DAYS} days.`
 															: giftedChargedKeys.length > 0
-																? `Your card will be authorized for ${pricing.total.toLocaleString("en-US", { style: "currency", currency: "usd" })} now to cover your ticket only — your ${membershipLabelList(giftedChargedKeys)} is free for ${appliedFreeMonths} ${appliedFreeMonths === 1 ? "month" : "months"} and starts if the host approves. You are only charged if approved; otherwise, the hold is automatically released within ${AUTH_HOLD_DAYS} days.`
+																? `Your card will be authorized for ${pricing.total.toLocaleString("en-US", { style: "currency", currency: "usd" })} now to cover your ticket only — your ${membershipLabelList(giftedChargedKeys)} is free for ${freePeriodLabel(appliedFreePeriod)} and starts if the host approves. You are only charged if approved; otherwise, the hold is automatically released within ${AUTH_HOLD_DAYS} days.`
 																: `Your card will be authorized for ${pricing.total.toLocaleString("en-US", { style: "currency", currency: "usd" })} now but only charged if the host approves. The hold is automatically released if declined or if the host doesn't respond within ${AUTH_HOLD_DAYS} days.`}
 												</p>
 											</div>
@@ -1327,8 +1339,8 @@ export default function EventCheckoutModel({ event, eventData }: { event: string
 																const interval = price?.interval || plan?.interval || "month"
 																// Per key: the ticket's own months apply to whatever it sells, a code's
 																// only to Premium, and the larger wins.
-																const freeMonths = freeMonthsFor(key)
-																const trialChargesFrom = trialEndsOn({ months: freeMonths, intervals: [], label: "" }).toLocaleDateString(
+																const freePeriod = freePeriodFor(key)
+																const trialChargesFrom = freePeriodEndsAt(freePeriod).toLocaleDateString(
 																	"en-US",
 																	{ month: "short", day: "numeric", year: "numeric" },
 																)
@@ -1338,8 +1350,8 @@ export default function EventCheckoutModel({ event, eventData }: { event: string
 																		<div style={{ color: "#F5C518" }}>
 																			<p className="text-xs font-semibold">
 																				🎟️ {name}
-																				{freeMonths > 0
-																					? ` — ${freeMonths} ${freeMonths === 1 ? "month" : "months"} free`
+																				{hasFreePeriod(freePeriod)
+																					? ` — ${freePeriodLabel(freePeriod)} free`
 																					: price?.label
 																						? ` — ${price.label}`
 																						: ""}
@@ -1370,8 +1382,8 @@ export default function EventCheckoutModel({ event, eventData }: { event: string
 																								? ` ${membershipLabelList(MEMBERSHIPS[key].includes!)} stays included.`
 																								: ""
 																					  }`
-																					: freeMonths > 0
-																					? `Free for ${freeMonths} ${freeMonths === 1 ? "month" : "months"}${
+																					: hasFreePeriod(freePeriod)
+																					? `Free for ${freePeriodLabel(freePeriod)}${
 																							price?.label ? `, then ${price.label}` : ""
 																					  } from ${trialChargesFrom}. Cancel any time before then and you won't be charged.`
 																					: selectionNeedsApproval
@@ -1691,8 +1703,8 @@ export default function EventCheckoutModel({ event, eventData }: { event: string
 															<div key={membership.label} className="flex justify-between mt-1" style={{ color: "#F5C518" }}>
 																<span>{membership.label}</span>
 																<span>
-																	{membership.trialMonths
-																		? `Free for ${membership.trialMonths} ${membership.trialMonths === 1 ? "month" : "months"}, then ${membership.amount.toLocaleString("en-US", { style: "currency", currency: "usd" })}/${membership.interval}`
+																	{hasFreePeriod(freePeriodFromRow(membership))
+																		? `Free for ${freePeriodLabel(freePeriodFromRow(membership))}, then ${membership.amount.toLocaleString("en-US", { style: "currency", currency: "usd" })}/${membership.interval}`
 																		: `${membership.amount.toLocaleString("en-US", { style: "currency", currency: "usd" })}/${membership.interval}`}
 																</span>
 															</div>
@@ -1729,7 +1741,7 @@ export default function EventCheckoutModel({ event, eventData }: { event: string
 															<p className="text-xs mt-2" style={{ color: "#F5C518" }}>
 																Nothing is charged now, but we&apos;ll ask for a card on the next screen — without one your{" "}
 																{pricing.recurring.length > 1 ? "memberships would stop" : "membership would stop"} at the end of
-																the free {appliedFreeMonths === 1 ? "month" : "months"} instead of continuing.
+																the free period instead of continuing.
 															</p>
 														)}
 													</>

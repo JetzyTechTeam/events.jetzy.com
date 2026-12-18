@@ -79,6 +79,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 				referralCode: d.referralCode || "",
 				mobileReferralCode: d.mobileReferralCode || "",
 				trialMonths: d.trialMonths || 0,
+				trialDays: d.trialDays || 0,
 				trialEndsAt: d.trialEndsAt ? new Date(d.trialEndsAt).toISOString() : null,
 				event: d.eventId ? eventName.get(String(d.eventId)) || "" : "",
 				bookingRef: d.bookingRef || "",
@@ -93,14 +94,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			const rows = await shape(docs)
 			const headers = [
 				"Bought", "Membership", "Source", "Name", "Email", "Interval", "Amount", "Invite Code",
-				"Referral Code", "Mobile Referral Code", "Free Months", "First Charge", "Event", "Booking Ref", "Subscription",
+				"Referral Code", "Mobile Referral Code", "Free Months", "Free Days", "First Charge", "Event", "Booking Ref", "Subscription",
 			]
 			const lines = [
 				headers.join(","),
 				...rows.map((r) =>
 					[
 						r.boughtAt || "", r.membership, r.source, r.name, r.email, r.interval, r.amount ?? "",
-						r.inviteCode, r.referralCode, r.mobileReferralCode, r.trialMonths || "", r.trialEndsAt || "", r.event,
+						r.inviteCode, r.referralCode, r.mobileReferralCode, r.trialMonths || "", r.trialDays || "", r.trialEndsAt || "", r.event,
 						r.bookingRef, r.stripeSubscriptionId,
 					]
 						.map(escapeCsv)

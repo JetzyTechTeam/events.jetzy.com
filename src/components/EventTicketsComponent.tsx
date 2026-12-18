@@ -13,7 +13,8 @@ import { CheckmarkSVG } from "@/assets/icons";
 import { eventHasAnyApprovalTicket, eventRequiresApprovalForAllTickets, selectionRequiresApproval, ticketApprovalFlag } from "@/lib/ticket-approval";
 import { eventPath } from "@/lib/event-slug";
 import { buildTicketPricing } from "@/lib/ticket-pricing";
-import { freeMonthsLabel, membershipQuantityInSelection, premiumOrderCapMessage, PREMIUM_TICKET_MAX_PER_ORDER, selectionMemberships, selectionMembershipFreeMonths, selectionMembershipInterval, splitBundleCharges, ticketMemberships } from "@/lib/premium-bundle";
+import { membershipQuantityInSelection, premiumOrderCapMessage, PREMIUM_TICKET_MAX_PER_ORDER, selectionMemberships, selectionMembershipFreePeriod, selectionMembershipInterval, splitBundleCharges, ticketMemberships } from "@/lib/premium-bundle";
+import { CONCIERGE_DEFAULT_FREE_DAYS, freePeriodLabel, freePeriodRowFields, hasFreePeriod, type FreePeriod } from "@/lib/free-period";
 import { MEMBERSHIPS, MEMBERSHIP_KEYS, expandEntitlements, type MembershipKey } from "@/lib/memberships";
 import { planPriceForInterval, useMembershipPlans } from "@/hooks/usePremiumPlan";
 import {
@@ -135,6 +136,7 @@ const EventTicketsComponent: React.FC<Props> = ({ event, canManage = false, onEd
         // Free months the host put on this ticket, given with no code typed. Display and
         // selection state only, re-read server-side for the same reason as the interval.
         membershipFreeMonths: ticket.membershipFreeMonths,
+        membershipFreeDays: ticket.membershipFreeDays,
         // Takes bids ("name your price", `src/lib/ticket-bid.ts`) beside its normal price: the
         // guest may bid their own amount instead, one seat per bid. Null when it takes none.
         // The server re-validates every bid.
@@ -537,6 +539,7 @@ const EventTicketsComponent: React.FC<Props> = ({ event, canManage = false, onEd
         // Same rule again: without this the modal offers no free months on a ticket that
         // gives them, and the buyer reads a price the server is not going to charge.
         membershipFreeMonths: ticket.membershipFreeMonths,
+        membershipFreeDays: ticket.membershipFreeDays,
         };
       })
       .filter((ticket) => ticket.isSelected);
@@ -585,7 +588,16 @@ const EventTicketsComponent: React.FC<Props> = ({ event, canManage = false, onEd
   const selectionAddedKeys = selectionSplit.toCharge;
   // Free months the host gave on the selected ticket. A referral code can beat this at
   // checkout, never reduce it, so the figure shown here is the floor of what the buyer gets.
-  const selectionFreeMonths = selectionMembershipFreeMonths(tickets as any);
+  const selectionFreePeriod = selectionMembershipFreePeriod(tickets as any);
+  // Concierge's 14-day default is for FIRST-TIME members, and nobody's email is known on this card.
+  // Most buyers are new, so the preview shows it — worded "for new members"; the checkout modal
+  // asks /api/premium/check-email and quotes the real answer before anything is charged.
+  const cardFreePeriodFor = (key: string): { period: FreePeriod; newMembersOnly: boolean } => {
+    if (selectionSplit.upgrades.includes(key as any)) return { period: {}, newMembersOnly: false };
+    if (hasFreePeriod(selectionFreePeriod)) return { period: selectionFreePeriod, newMembersOnly: false };
+    if (key === "concierge") return { period: { days: CONCIERGE_DEFAULT_FREE_DAYS }, newMembersOnly: true };
+    return { period: {}, newMembersOnly: false };
+  };
   const selectionPricing = buildTicketPricing({
     subtotal: selectionSubtotal,
     recurring: selectionAddedKeys
@@ -600,7 +612,7 @@ const EventTicketsComponent: React.FC<Props> = ({ event, canManage = false, onEd
         // A trialled line is excluded from `dueToday` by `recurringTotal` but still renders —
         // it is a charge the buyer is agreeing to, just not today's.
         // An upgrader pays the yearly price — no free months on that line.
-        ...(selectionFreeMonths > 0 && !selectionSplit.upgrades.includes(plan.key) ? { trialMonths: selectionFreeMonths } : {}),
+        ...freePeriodRowFields(cardFreePeriodFor(plan.key).period),
       })),
   });
 
@@ -1050,7 +1062,12 @@ const EventTicketsComponent: React.FC<Props> = ({ event, canManage = false, onEd
                 // and "free for a month, then $20/month" are different offers and the second
                 // one has to be legible before the buyer commits, not only in the modal.
                 const isUpgrade = selectionSplit.upgrades.includes(key);
-                const freeLead = selectionFreeMonths > 0 && !isUpgrade ? `first ${freeMonthsLabel(selectionFreeMonths)} free, then ` : "";
+                const cardFree = cardFreePeriodFor(key);
+                const freeLead = hasFreePeriod(cardFree.period)
+                  ? cardFree.newMembersOnly
+                    ? `${freePeriodLabel(cardFree.period)} free for new members, then `
+                    : `first ${freePeriodLabel(cardFree.period)} free, then `
+                  : "";
                 return (
                   <p key={key} className="text-xs mt-0.5" style={{ color: "#F5C518" }}>
                     {isUpgrade

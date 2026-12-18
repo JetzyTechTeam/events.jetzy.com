@@ -1,4 +1,5 @@
 import { canHost } from "@/lib/event-hosts"
+import { freePeriodFromRow, freePeriodRowFields, hasFreePeriod } from "@/lib/free-period"
 import type { NextApiRequest, NextApiResponse } from "next"
 import { bookingUnitPrice } from "@/lib/ticket-bid"
 import { getServerSession } from "next-auth"
@@ -518,6 +519,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 					// STORED, not re-resolved — the referral code that granted these months may
 					// have been edited or deleted while the request sat pending.
 					trialMonths: pending.trialMonths,
+					trialDays: pending.trialDays,
 					customerId: customerId || "",
 					paymentMethodId,
 					email: booking.customerEmail,
@@ -541,9 +543,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 						label: MEMBERSHIPS[pending.key].receiptLabel,
 						// A gifted membership captured nothing, so `amount` is 0 and the renewal
 						// price is the only truthful figure to print.
-						amount: pending.trialMonths ? Number(pending.renewalAmount) || 0 : Number(pending.amount) || 0,
+						amount: hasFreePeriod(freePeriodFromRow(pending)) ? Number(pending.renewalAmount) || 0 : Number(pending.amount) || 0,
 						interval: pending.interval || "month",
-						...(pending.trialMonths ? { trialMonths: pending.trialMonths } : {}),
+						...freePeriodRowFields(freePeriodFromRow(pending)),
 						// The trial end IS the first real charge date — surfaced in the receipt so
 						// "Free trial ends <date>" in Stripe's portal can't be read as a free month.
 						firstRenewalAt: result.firstRenewalAt,
@@ -561,6 +563,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 							amount: Number(pending.amount) || 0,
 							interval: pending.interval,
 							trialMonths: pending.trialMonths,
+							trialDays: pending.trialDays,
 							renewalAmount: pending.renewalAmount,
 							firstRenewalAt: result.firstRenewalAt,
 							hasCard: !!paymentMethodId,

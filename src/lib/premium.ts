@@ -409,6 +409,34 @@ export async function hasEverHadMembership(customerId: string, key: MembershipKe
 }
 
 /**
+ * Has ANYONE with this email ever held this membership, on any Stripe customer?
+ *
+ * The first-timer test for an offer made before we know which customer will be billed — the
+ * Concierge 14-day default on tickets (`resolveFreePeriodForKey`). Customer SEARCH, like
+ * `liveMembershipSubscriptionsByEmail`: one person can have a customer on this site and another on
+ * selectmember.jetzy.com (shared Stripe account), and neither lowercases the address.
+ *
+ * Fails OPEN like `hasEverHadMembership` (false = "no history") — a duplicate trial is a marketing
+ * cost; refusing a real first-timer because Stripe timed out is a broken promise on the page.
+ */
+export async function hasEverHadMembershipByEmail(email: string, key: MembershipKey): Promise<boolean> {
+	const trimmed = typeof email === "string" ? email.trim() : ""
+	if (!trimmed) return false
+	try {
+		const stripe = getStripeClient()
+		const quoted = trimmed.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
+		const customers = await stripe.customers.search({ query: `email:"${quoted}"`, limit: 10 })
+		for (const customer of customers.data) {
+			if (await hasEverHadMembership(customer.id, key)) return true
+		}
+		return false
+	} catch (error) {
+		console.error(`[membership] hasEverHadMembershipByEmail(${key}) failed:`, error)
+		return false
+	}
+}
+
+/**
  * The live subscription id for a product on this customer, if any.
  *
  * Used by the inbound SelectMember cancel webhook, which must cancel the CONCIERGE

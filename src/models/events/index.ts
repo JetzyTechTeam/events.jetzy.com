@@ -102,6 +102,13 @@ const eventTicketsSchema = new Schema<IEventTicket>(
 			type: Number,
 			required: false,
 		},
+		// Free DAYS instead of months (e.g. 14 — the Concierge trial length, CEO 2026-12-18). No
+		// default (undefined = none). Never live together with `membershipFreeMonths`: writes set
+		// the other unit to 0 (`event-tickets.ts`). Resolve with `ticketMembershipFreePeriod()`.
+		membershipFreeDays: {
+			type: Number,
+			required: false,
+		},
 		// DEPRECATED — superseded by `memberships`. Read only as the fallback above; never
 		// written for new tickets. Kept so live documents and the mobile app are undisturbed,
 		// same treatment as `premium` / `privateAccessCode`.

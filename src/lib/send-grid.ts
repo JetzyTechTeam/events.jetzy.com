@@ -1,4 +1,5 @@
 import { IEvent } from "@/models/events/types"
+import { freePeriodFromRow, freePeriodLabel, hasFreePeriod } from "@/lib/free-period"
 // Aliased: several functions below declare a local `eventUrl`, which would shadow the import.
 import { eventUrl as buildEventUrl, eventPath, eventAlbumUrl as buildEventAlbumUrl, eventAlbumPath } from "@/lib/event-slug"
 import { ADMIN_SUPPORT_EMAIL } from "@/lib/support"
@@ -495,8 +496,9 @@ type ApprovalEmailData = {
       receiptLabel: string
       amount: number
       interval: string
-      /** Free months (nothing held for it). */
+      /** Free period — months OR days (nothing held for it). */
       trialMonths?: number
+      trialDays?: number
       renewalAmount?: number
       /** A monthly → yearly upgrade: the date the monthly plan's paid period ends (ISO). */
       upgradePaidThrough?: string
@@ -550,9 +552,8 @@ const approvalMembershipSentence = (membership: NonNullable<NonNullable<Approval
     const date = formatHoldDeadline(membership.upgradePaidThrough)
     return `That hold includes <strong>${formatMoney(membership.amount)}</strong> to move your ${membership.receiptLabel} from monthly to <strong>yearly</strong> billing. Nothing changes unless the host approves — if they do, your monthly plan ends${date ? ` on <strong>${date}</strong>` : " when its paid month ends"}, the year starts then, and it renews at ${formatMoney(membership.amount)} per year until you cancel.${includes}`
   }
-  if (Number(membership.trialMonths) > 0) {
-    const months = Number(membership.trialMonths)
-    return `Your ${membership.receiptLabel} comes with <strong>${months} ${months === 1 ? "month" : "months"} free</strong> — nothing is held for it. It starts only if the host approves, then renews at ${formatMoney(Number(membership.renewalAmount) || 0)} per ${period} until you cancel.${includes}`
+  if (hasFreePeriod(freePeriodFromRow(membership))) {
+    return `Your ${membership.receiptLabel} comes with <strong>${freePeriodLabel(freePeriodFromRow(membership))} free</strong> — nothing is held for it. It starts only if the host approves, then renews at ${formatMoney(Number(membership.renewalAmount) || 0)} per ${period} until you cancel.${includes}`
   }
   return `That hold includes <strong>${formatMoney(membership.amount)}</strong> for the first ${period} of your ${membership.receiptLabel}. It does <strong>not</strong> start unless the host approves — and if it does, it renews at ${formatMoney(membership.amount)} per ${period} until you cancel.${includes}`
 }
@@ -737,10 +738,10 @@ export const sendAdminApprovalNotice = async ({
         const period = m.interval === "year" ? "year" : "month"
         const what = m.upgradePaidThrough
           ? `${m.receiptLabel} — switch from monthly to yearly`
-          : Number(m.trialMonths) > 0
-            ? `${m.receiptLabel} — ${m.trialMonths} free ${Number(m.trialMonths) === 1 ? "month" : "months"} (nothing held)`
+          : hasFreePeriod(freePeriodFromRow(m))
+            ? `${m.receiptLabel} — ${freePeriodLabel(freePeriodFromRow(m))} free (nothing held)`
             : `${m.receiptLabel} — first ${period}`
-        return { what, amount: Number(m.trialMonths) > 0 ? 0 : Number(m.amount) || 0 }
+        return { what, amount: hasFreePeriod(freePeriodFromRow(m)) ? 0 : Number(m.amount) || 0 }
       })
     : []
   const membershipHtml = membershipLines
@@ -1870,8 +1871,8 @@ export const sendTicketConfirmation = async ({ event, firstName, lastName, email
                 <tr>
                   <td style="padding: 6px 15px; color: #333;">${membership.label}</td>
                   <td style="padding: 6px 15px; color: #333; text-align: right;">${
-                    membership.trialMonths
-                      ? `Free for ${membership.trialMonths} ${membership.trialMonths === 1 ? "month" : "months"}, then $${membership.amount.toFixed(2)}/${membership.interval}`
+                    hasFreePeriod(freePeriodFromRow(membership))
+                      ? `Free for ${freePeriodLabel(freePeriodFromRow(membership))}, then $${membership.amount.toFixed(2)}/${membership.interval}`
                       : `$${membership.amount.toFixed(2)}/${membership.interval}`
                   }</td>
                 </tr>${includedMembershipsForLabel(membership.label)
@@ -1918,10 +1919,10 @@ export const sendTicketConfirmation = async ({ event, firstName, lastName, email
                 If your billing page shows the new plan as a free trial until then, that's just how a period
                 you've already paid for is recorded.
               </p>`
-                : membership.trialMonths
+                : hasFreePeriod(freePeriodFromRow(membership))
                 ? `<p style="margin: 0; color: #7a5c00; font-size: 14px; line-height: 1.5;">
                 Your order included
-                <strong>${membership.trialMonths} ${membership.trialMonths === 1 ? "month" : "months"} free</strong> — you have
+                <strong>${freePeriodLabel(freePeriodFromRow(membership))} free</strong> — you have
                 not been charged for it. It then renews at
                 <strong>$${membership.amount.toFixed(2)} every ${membership.interval}</strong>${
                   membership.firstRenewalAt
@@ -2003,8 +2004,8 @@ export const sendTicketConfirmation = async ({ event, firstName, lastName, email
         .map((membership) =>
           membership.replacesInterval && membership.startsAt
             ? `\n\n${membership.label}: moved from ${membership.replacesInterval}ly to ${membership.interval}ly billing. Your ${membership.replacesInterval}ly plan is paid through ${dayjs(membership.startsAt).format("MMMM D, YYYY")} and won't renew; the ${membership.interval} you paid for starts then and renews at $${membership.amount.toFixed(2)} every ${membership.interval} until you cancel.`
-            : membership.trialMonths
-              ? `\n\n${membership.label}: ${membership.trialMonths} ${membership.trialMonths === 1 ? "month" : "months"} free, then $${membership.amount.toFixed(2)} every ${membership.interval} until you cancel.`
+            : hasFreePeriod(freePeriodFromRow(membership))
+              ? `\n\n${membership.label}: ${freePeriodLabel(freePeriodFromRow(membership))} free, then $${membership.amount.toFixed(2)} every ${membership.interval} until you cancel.`
               : `\n\n${membership.label}: first ${membership.interval} paid, then $${membership.amount.toFixed(2)} every ${membership.interval}${membership.firstRenewalAt ? ` from ${dayjs(membership.firstRenewalAt).format("MMMM D, YYYY")}` : ""} until you cancel.`,
         )
         .join("")}${recurringLines.map((membership) => (includesLineForLabel(membership.label) ? ` ${includesLineForLabel(membership.label)}.` : "")).join("")}\n\nEvent page: ${ticketEventUrl}\n\nThank you for choosing Jetzy Events!`,
