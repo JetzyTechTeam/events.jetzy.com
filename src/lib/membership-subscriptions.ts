@@ -58,6 +58,8 @@ export type StartMembershipArgs = {
 	 * is the offer itself rather than an accounting device for a period already bought.
 	 */
 	trialMonths?: number
+	/** Free DAYS instead of months — Concierge's 14-day default. Never both (`src/lib/free-period.ts`). */
+	trialDays?: number
 	/**
 	 * How this membership was sold, for reporting. Defaults to what a bundled ticket implies —
 	 * `gift` when months were given away, `ticket` otherwise — which is what every existing
@@ -164,7 +166,9 @@ export async function startMembershipSubscription(args: StartMembershipArgs): Pr
 		? dayjs(upgradeStartsAt).add(1, interval as dayjs.ManipulateType).unix()
 		: args.trialMonths && args.trialMonths > 0
 			? dayjs().add(args.trialMonths, "month").unix()
-			: dayjs().add(1, interval as dayjs.ManipulateType).unix()
+			: args.trialDays && args.trialDays > 0
+				? dayjs().add(args.trialDays, "day").unix()
+				: dayjs().add(1, interval as dayjs.ManipulateType).unix()
 
 	// An upgrade is a PAID purchase, so it always renews on a card. The ticket card is the normal
 	// source; the customer's default card is the fallback. Never create one without a card: a
@@ -285,7 +289,7 @@ export async function startMembershipSubscription(args: StartMembershipArgs): Pr
 			...(soldPrice?.currency ? { currency: soldPrice.currency } : {}),
 			...(metadata?.referralCode ? { referralCode: metadata.referralCode } : {}),
 			...(args.inviteCode ? { inviteCode: args.inviteCode } : {}),
-			...(args.trialMonths ? { trialMonths: args.trialMonths } : {}),
+			...(args.trialMonths ? { trialMonths: args.trialMonths } : args.trialDays ? { trialDays: args.trialDays } : {}),
 			trialEndsAt: firstRenewalAt,
 			...(metadata?.eventId ? { eventId: metadata.eventId } : {}),
 			...(metadata?.bookingRef ? { bookingRef: metadata.bookingRef } : {}),
@@ -325,6 +329,7 @@ export async function sendTicketMembershipWelcome(args: {
 	interval?: string
 	/** Free months: the line was not charged; `renewalAmount` is what it renews at. */
 	trialMonths?: number
+	trialDays?: number
 	renewalAmount?: number
 	/** When the first real charge lands (the subscription's trial end). */
 	firstRenewalAt?: Date
@@ -334,7 +339,7 @@ export async function sendTicketMembershipWelcome(args: {
 	if (!args.email) return
 	try {
 		const { sendMembershipStarted } = await import("@/lib/send-grid")
-		const onFreeMonths = Number(args.trialMonths) > 0
+		const onFreeMonths = Number(args.trialMonths) > 0 || Number(args.trialDays) > 0
 		await sendMembershipStarted({
 			email: args.email,
 			firstName: (args.name || "").trim().split(/\s+/)[0] || undefined,

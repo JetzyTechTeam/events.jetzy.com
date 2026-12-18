@@ -10,7 +10,8 @@ import { authOptions } from "../auth/[...nextauth]"
 import { CreateEventFormData } from "@/types"
 import { DEFAULT_EVENT_IMAGE } from "@/types/const"
 import { ticketQuantityLimit } from "@/lib/ticket-quantity"
-import { ticketMemberships, ticketMembershipFreeMonths, MAX_MEMBERSHIP_FREE_MONTHS } from "@/lib/premium-bundle"
+import { ticketMemberships, ticketMembershipFreeMonths, ticketMembershipFreePeriod, MAX_MEMBERSHIP_FREE_MONTHS } from "@/lib/premium-bundle"
+import { MAX_FREE_DAYS } from "@/lib/free-period"
 import { buildUniqueSlug, slugifyFromName, validateEventSlug } from "@/lib/event-slug"
 import { isBelowStripeMinimum, BELOW_MIN_PRICE_MESSAGE } from "@/lib/ticket-pricing"
 import { isAdminRole, seedDefaultReferralCodes } from "@/lib/default-referral-codes"
@@ -135,6 +136,7 @@ const schema = zod.object({
 			// a referral code's `freeMembershipMonths` — the two are alternative sources of the
 			// same gift and must not have different ceilings.
 			membershipFreeMonths: zod.number().int().min(0).max(MAX_MEMBERSHIP_FREE_MONTHS).optional(),
+			membershipFreeDays: zod.number().int().min(0).max(MAX_FREE_DAYS).optional(),
 			/** @deprecated Superseded by `memberships`; still accepted from older clients. */
 			includesPremium: zod.boolean().optional(),
 			// Bid ticket ("name your price") — `src/lib/ticket-bid.ts`. Absent = unchanged / fixed.
@@ -280,7 +282,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		// to approval at checkout) and sells no membership (`src/lib/ticket-bid.ts`).
 		tickets = tickets.map((t: any) =>
 			t.pricingMode === "bid"
-				? { ...t, memberships: [], includesPremium: false, membershipInterval: undefined, membershipFreeMonths: undefined }
+				? { ...t, memberships: [], includesPremium: false, membershipInterval: undefined, membershipFreeMonths: undefined, membershipFreeDays: undefined }
 				: t,
 		)
 
@@ -352,6 +354,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 				// Through the resolver rather than raw, so the stored value is already clamped.
 				...(ticketMembershipFreeMonths(ticket as any) > 0
 					? { membershipFreeMonths: ticketMembershipFreeMonths(ticket as any) }
+					: {}),
+				// Or free DAYS — only when no months were given (the units are exclusive).
+				...(ticketMembershipFreePeriod(ticket as any).days
+					? { membershipFreeDays: ticketMembershipFreePeriod(ticket as any).days }
 					: {}),
 				includesPremium: ticketMemberships(ticket as any).includes("premium"),
 				// Takes bids: the suggestion only when set, the visibility only when hidden.

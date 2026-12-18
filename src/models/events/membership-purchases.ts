@@ -73,6 +73,8 @@ const membershipPurchaseSchema = new Schema(
 		mobileReferralCode: { type: String, required: false, index: true },
 		/** Free months granted at the sale, from either kind of code. */
 		trialMonths: { type: Number, required: false },
+		/** Free DAYS instead of months (Concierge's 14-day ticket default). */
+		trialDays: { type: Number, required: false },
 		/** When the first real charge is due — the end of any trial. */
 		trialEndsAt: { type: Date, required: false },
 
@@ -106,6 +108,7 @@ export type RecordMembershipPurchase = {
 	referralCode?: string
 	mobileReferralCode?: string
 	trialMonths?: number
+	trialDays?: number
 	trialEndsAt?: Date
 	eventId?: string
 	bookingRef?: string
@@ -136,6 +139,7 @@ export async function recordMembershipPurchase(input: RecordMembershipPurchase):
 			...(input.referralCode ? { referralCode: input.referralCode.trim().toUpperCase() } : {}),
 			...(input.mobileReferralCode ? { mobileReferralCode: input.mobileReferralCode.trim() } : {}),
 			...(input.trialMonths ? { trialMonths: input.trialMonths } : {}),
+			...(input.trialDays ? { trialDays: input.trialDays } : {}),
 			...(input.trialEndsAt ? { trialEndsAt: input.trialEndsAt } : {}),
 			...(input.eventId && Types.ObjectId.isValid(input.eventId) ? { eventId: new Types.ObjectId(input.eventId) } : {}),
 			...(input.bookingRef ? { bookingRef: input.bookingRef } : {}),

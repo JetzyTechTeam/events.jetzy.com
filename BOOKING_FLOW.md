@@ -4,6 +4,14 @@
 ticket type and lets the app choose, per type, between the web checkout (§5.0) and a native one.
 Co-host permissions (per module, `canHost`) are in §2 below and `CHECKOUT_HANDOFF.md` §9.
 
+**Revision 4 — 2026-12-18.** **Full Concierge is 14 days free for first-time members.** A
+membership row may now carry **`trialDays`** instead of `trialMonths` (never both). A ticket
+selling Concierge with no host free period gives a buyer who has never had Concierge 14 days free;
+a host can also choose "14 days" on a ticket. Rule and resolver: `TICKET_SCHEMA.md` §6a.1. On the
+booking side: §3.2 / §3.3 (the field), §6 step 4 (`trial_end`), §4 `membershipRowKind` (any free
+period is a "trial"). Everywhere this document says "free months", read "free period (months or
+days)".
+
 **Revision 3 — 2026-11-30.** Adds **bids** ("name your price") and **custom questions per
 ticket**. What changed for a booking: an optional **`bidAmount`** on the booking (read every
 booking's price through `bookingUnitPrice`), bid orders always take the approval-hold shape (B),
@@ -307,6 +315,7 @@ index); generate it before creating the Stripe session so the session metadata c
   "memberships": [                      // §3.3 — only when the order sold a membership
     { "key": "premium", "status": "pending", "amount": 10, "priceId": "price_…",
       "interval": "month", "trialMonths": 1, "renewalAmount": 10, "subscriptionId": "sub_…", "lastError": "…" },
+    // (Rev 4) a free period in DAYS instead: "trialDays": 14 — never together with trialMonths
     { "key": "concierge", "status": "pending", "amount": 595, "priceId": "price_…", "interval": "year",
       "upgradeFrom": { "subscriptionId": "sub_…", "customerId": "cus_…", "paidThrough": "2026-12-01T00:00:00.000Z" } }
   ],
@@ -326,9 +335,9 @@ store unknown values, ignore them on read).
 | Field | Meaning |
 |---|---|
 | `status` | `pending` (held / paid, subscription not created yet) · `active` (subscription exists, or the buyer already had one) · `failed` (money taken, subscription could not be created — someone is owed one) |
-| `amount` | this membership's share of `payment.amount` — the first period. **0** when it was given free (`trialMonths`) |
+| `amount` | this membership's share of `payment.amount` — the first period. **0** when it was given free (`trialMonths` or `trialDays`) |
 | `priceId`, `interval` | the exact price quoted. **Stored, never re-resolved** — a price change while a request waits must not move the buyer |
-| `trialMonths`, `renewalAmount` | free months given, and what it renews at afterwards |
+| `trialMonths` **or** `trialDays`, `renewalAmount` | the free period given — calendar months, or **(Rev 4)** plain days (Concierge's 14-day first-timer default, or a host's "14 days") — and what it renews at afterwards. At most one of the two is set; if both are, months win |
 | `subscriptionId`, `lastError` | after creation / failure |
 | `upgradeFrom` | **(Rev 2)** present only when this row moves a **monthly** member onto **yearly** billing: `{ subscriptionId, customerId?, paidThrough? }` — the monthly subscription to replace, the Stripe customer it lives on (may be selectmember.jetzy.com's), and the end of the month already paid for (ISO). No default; absent = an ordinary sale. Upgrade rows never carry `trialMonths`. Client responses keep only `paidThrough` (§13). |
 
@@ -915,6 +924,7 @@ Throws on failure; the caller (§7.1 step 8) records it on the row. In order:
      `subscriptionPaidThrough` = the subscription's `trial_end` if trialing, else
      `current_period_end`.
    - `trialMonths > 0` → now + `trialMonths` months (the gift itself).
+   - **(Rev 4)** else `trialDays > 0` → now + `trialDays` days.
    - else → now + 1 × `interval` (the first period was just captured).
 5. **Card.** `cardId = paymentMethodId`. On an upgrade with no card, use the customer's
    `invoice_settings.default_payment_method`; still none → **throw** "no card to bill the yearly
@@ -1759,8 +1769,9 @@ export const membershipRowKind = (row, rows) => {
   if (row.upgradeFrom && (row.upgradeFrom.subscriptionId || row.upgradeFrom.paidThrough)) return "upgrade"
   if (includingRow(row, rows)) return "included"
   if (row.status === "failed") return "failed"
-  if (row.status === "active" && !row.subscriptionId && !(Number(row.amount) > 0) && !(Number(row.trialMonths) > 0)) return "held"
-  if (Number(row.trialMonths) > 0) return "trial"
+  const freePeriod = Number(row.trialMonths) > 0 || Number(row.trialDays) > 0   // (Rev 4) days too
+  if (row.status === "active" && !row.subscriptionId && !(Number(row.amount) > 0) && !freePeriod) return "held"
+  if (freePeriod) return "trial"
   return "new"
 }
 export const soldMembershipRows = (rows) => rows.filter((r) => !["included", "held"].includes(membershipRowKind(r, rows)))
@@ -1772,9 +1783,10 @@ export const membershipRowSummary = (row, rows) => {
                : "switch from monthly to yearly — the year starts when the monthly plan's paid month ends" }
     case "included": { const by = includingRow(row, rows); return `included with ${by ? membershipRowLabel(by) : "another membership"} — not charged` }
     case "held": return "already a member — not charged"
-    case "trial": { const m = Number(row.trialMonths)
+    case "trial": { const m = Number(row.trialMonths), d = Number(row.trialDays)
       const then = Number(row.renewalAmount) > 0 ? `, then $${Number(row.renewalAmount).toFixed(2)}/${periodWord(row.interval)}` : ""
-      return `${m} ${m === 1 ? "month" : "months"} free${then}` }
+      const label = m > 0 ? `${m} ${m === 1 ? "month" : "months"}` : `${d} ${d === 1 ? "day" : "days"}`
+      return `${label} free${then}` }
     case "failed": return `first ${periodWord(row.interval)} — not started`
     default: return `first ${periodWord(row.interval)}`
   }
@@ -2131,3 +2143,13 @@ Since `TICKET_SCHEMA.md` Revision 5 (2026-09-24), which covered approvals and ed
   (paid or free months; not an upgrade, reactivation or already-held one) now also gets its own
   welcome email, sent when the subscription is started (instant purchase or approval). The ticket
   receipt is unchanged. SelectMember does not send a Concierge welcome for subscriptions we sold.
+- **Concierge: 14 days free for first-time members (2026-12-18).** Matches selectmember.jetzy.com.
+  A ticket selling Concierge with no host free period gives 14 days free to a buyer whose checkout
+  email has NEVER had a Concierge subscription (searched across every Stripe customer with that
+  email; Stripe unreachable = first time). Returning members, upgraders and Premium are unchanged;
+  referral months stay Premium-only. Larger offer wins, never stacks. Hosts may also pick "14 days"
+  (`membershipFreeDays` on the ticket). Membership rows, purchase records and emails carry
+  `trialDays`; `trial_end` = now + days. An approval hold covers the ticket only and the Stripe page
+  says the membership "starts free for 14 days". Web: `src/lib/free-period.ts`,
+  `resolveFreePeriodForKey` in `src/lib/premium-bundle.ts`, `hasEverHadMembershipByEmail` in
+  `src/lib/premium.ts`. See `TICKET_SCHEMA.md` §6a.1.

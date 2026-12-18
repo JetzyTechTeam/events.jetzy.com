@@ -37,6 +37,8 @@ export type TicketData = {
    * two wins. Read it with `ticketMembershipFreeMonths()`.
    */
   membershipFreeMonths?: number
+  /** Free DAYS instead of months (e.g. 14). Read with `ticketMembershipFreePeriod()`. */
+  membershipFreeDays?: number
   /** @deprecated Superseded by `memberships`; still the fallback for tickets saved before it. */
   includesPremium?: boolean
   /**

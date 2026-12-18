@@ -12,6 +12,7 @@ import { CreateEventFormData } from "@/types"
 import { DEFAULT_EVENT_IMAGE } from "@/types/const"
 import { resolveTickets } from "@/lib/event-tickets"
 import { MAX_MEMBERSHIP_FREE_MONTHS } from "@/lib/premium-bundle"
+import { MAX_FREE_DAYS } from "@/lib/free-period"
 import { buildUniqueSlug, nextSlugHistory, validateEventSlug } from "@/lib/event-slug"
 import { isBelowStripeMinimum, BELOW_MIN_PRICE_MESSAGE } from "@/lib/ticket-pricing"
 import { isAwaitingAdminReview } from "@/lib/event-approval"
@@ -125,6 +126,7 @@ const schema = zod.object({
 			// same preserve-on-omit rule as the three above, so a stale autosave can't quietly
 			// withdraw a gift the host is already advertising on a live ticket.
 			membershipFreeMonths: zod.number().int().min(0).max(MAX_MEMBERSHIP_FREE_MONTHS).optional(),
+			membershipFreeDays: zod.number().int().min(0).max(MAX_FREE_DAYS).optional(),
 			/** @deprecated Superseded by `memberships`; still accepted from older clients. */
 			includesPremium: zod.boolean().optional(),
 			// Bid ticket ("name your price") — `src/lib/ticket-bid.ts`. Absent = unchanged / fixed.

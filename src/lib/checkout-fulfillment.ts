@@ -1,4 +1,5 @@
 import Stripe from "stripe"
+import { freePeriodFromRow, freePeriodRowFields, hasFreePeriod } from "@/lib/free-period"
 import { ensureDbConnected } from "@/configs/database"
 import { getStripeClient } from "@/lib/premium"
 import { MEMBERSHIPS, isMembershipKey, type MembershipKey } from "@/lib/memberships"
@@ -117,8 +118,9 @@ type MembershipLine = {
 	currency?: string
 	priceId: string
 	interval: string
-	/** Free months from a referral code. Present means nothing was charged for this line. */
+	/** Free period — months OR days (`src/lib/free-period.ts`). Present means nothing was charged for this line. */
 	trialMonths?: number
+	trialDays?: number
 	/** What it renews at after those months — `amount` is 0 while they run. */
 	renewalAmount?: number
 	/** Upgrades this existing subscription (monthly → yearly). See `membership-upgrade.ts`. */
@@ -149,8 +151,8 @@ const parseMembershipLines = (metadata: SessionMetadata): MembershipLine[] => {
 						currency: row.currency,
 						priceId: String(row.priceId),
 						interval: String(row.interval || "month"),
-						...(Number(row.trialMonths) > 0
-							? { trialMonths: Number(row.trialMonths), renewalAmount: Number(row.renewalAmount) || 0 }
+						...(hasFreePeriod(freePeriodFromRow(row))
+							? { ...freePeriodRowFields(freePeriodFromRow(row)), renewalAmount: Number(row.renewalAmount) || 0 }
 							: {}),
 						...(row.upgradeFrom?.subscriptionId
 							? {
@@ -503,7 +505,7 @@ export async function fulfillCheckoutSessionById(sessionId: string): Promise<Ful
 							// Carried onto the booking so `approve.ts`, which never sees the Stripe
 							// session, grants the same free months that were quoted — and states the
 							// price that follows them without re-reading Stripe.
-							...(line.trialMonths ? { trialMonths: line.trialMonths, renewalAmount: line.renewalAmount } : {}),
+							...(hasFreePeriod(freePeriodFromRow(line)) ? { ...freePeriodRowFields(freePeriodFromRow(line)), renewalAmount: line.renewalAmount } : {}),
 							...(line.upgradeFrom ? { upgradeFrom: line.upgradeFrom } : {}),
 						})),
 					}
@@ -573,7 +575,7 @@ export async function fulfillCheckoutSessionById(sessionId: string): Promise<Ful
 								receiptLabel: MEMBERSHIPS[line.key].receiptLabel,
 								amount: line.amount,
 								interval: line.interval,
-								...(line.trialMonths ? { trialMonths: line.trialMonths, renewalAmount: line.renewalAmount } : {}),
+								...(hasFreePeriod(freePeriodFromRow(line)) ? { ...freePeriodRowFields(freePeriodFromRow(line)), renewalAmount: line.renewalAmount } : {}),
 								...(line.upgradeFrom?.paidThrough ? { upgradePaidThrough: line.upgradeFrom.paidThrough } : {}),
 							})),
 						}
@@ -607,7 +609,7 @@ export async function fulfillCheckoutSessionById(sessionId: string): Promise<Ful
 				receiptLabel: MEMBERSHIPS[line.key].receiptLabel,
 				amount: line.amount,
 				interval: line.interval,
-				...(line.trialMonths ? { trialMonths: line.trialMonths, renewalAmount: line.renewalAmount } : {}),
+				...(hasFreePeriod(freePeriodFromRow(line)) ? { ...freePeriodRowFields(freePeriodFromRow(line)), renewalAmount: line.renewalAmount } : {}),
 				...(line.upgradeFrom?.paidThrough ? { upgradePaidThrough: line.upgradeFrom.paidThrough } : {}),
 			})),
 		})
@@ -692,9 +694,9 @@ export async function fulfillCheckoutSessionById(sessionId: string): Promise<Ful
 				// moved (nothing), so the RENEWAL price is what has to be stated.
 				recurringCharges.push({
 					label: MEMBERSHIPS[line.key].receiptLabel,
-					amount: line.trialMonths ? Number(line.renewalAmount) || 0 : line.amount,
+					amount: hasFreePeriod(freePeriodFromRow(line)) ? Number(line.renewalAmount) || 0 : line.amount,
 					interval: line.interval,
-					...(line.trialMonths ? { trialMonths: line.trialMonths } : {}),
+					...freePeriodRowFields(freePeriodFromRow(line)),
 					...(trialEndsFromSession ? { firstRenewalAt: trialEndsFromSession } : {}),
 				})
 				// Its own welcome email, separate from the ticket receipt.
@@ -705,6 +707,7 @@ export async function fulfillCheckoutSessionById(sessionId: string): Promise<Ful
 					amount: line.amount,
 					interval: line.interval,
 					trialMonths: line.trialMonths,
+					trialDays: line.trialDays,
 					renewalAmount: line.renewalAmount,
 					firstRenewalAt: trialEndsFromSession,
 					hasCard: !!paymentMethodId,
@@ -719,6 +722,7 @@ export async function fulfillCheckoutSessionById(sessionId: string): Promise<Ful
 					interval: line.interval,
 					// Free months beat the usual "one interval already paid" trial.
 					trialMonths: line.trialMonths,
+					trialDays: line.trialDays,
 					customerId: customerId || "",
 					paymentMethodId,
 					email: metadata.email,
@@ -745,9 +749,9 @@ export async function fulfillCheckoutSessionById(sessionId: string): Promise<Ful
 						// On a gifted membership `amount` is 0 — money that moved — so the RENEWAL
 						// price is what the receipt must state. Quoting $0/month for something that
 						// will bill $20 is the disclosure failure this whole path exists to avoid.
-						amount: line.trialMonths ? Number(line.renewalAmount) || 0 : line.amount,
+						amount: hasFreePeriod(freePeriodFromRow(line)) ? Number(line.renewalAmount) || 0 : line.amount,
 						interval: line.interval,
-						...(line.trialMonths ? { trialMonths: line.trialMonths } : {}),
+						...freePeriodRowFields(freePeriodFromRow(line)),
 						firstRenewalAt: result.firstRenewalAt,
 						...(result.replacedInterval && result.startsAt
 							? { replacesInterval: result.replacedInterval, startsAt: result.startsAt }
@@ -763,6 +767,7 @@ export async function fulfillCheckoutSessionById(sessionId: string): Promise<Ful
 							amount: line.amount,
 							interval: line.interval,
 							trialMonths: line.trialMonths,
+							trialDays: line.trialDays,
 							renewalAmount: line.renewalAmount,
 							firstRenewalAt: result.firstRenewalAt,
 							hasCard: !!paymentMethodId,

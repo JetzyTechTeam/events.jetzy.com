@@ -15,16 +15,17 @@ import {
 	premiumOrderCapMessage,
 	PREMIUM_TICKET_MAX_PER_ORDER,
 	resolveBundlePlan,
-	resolveFreeMonthsForKey,
+	resolveFreePeriodForKey,
 	selectionMemberships,
 	ticketIncludesMembership,
 	ticketMemberships,
-	ticketMembershipFreeMonths,
+	ticketMembershipFreePeriod,
 	ticketMembershipInterval,
 	type BundlePlan,
 } from "@/lib/premium-bundle"
 import { getMembershipTicketAllowances } from "@/lib/premium-ticket-limit"
-import { findMembershipPriceForInterval, getMembershipPrice, hasActiveMembershipSubscription, resolveStripeCustomerForUser } from "@/lib/premium"
+import { findMembershipPriceForInterval, getMembershipPrice, hasActiveMembershipSubscription, hasEverHadMembershipByEmail, resolveStripeCustomerForUser } from "@/lib/premium"
+import { freePeriodEndsAt, freePeriodFromRow, freePeriodLabel, freePeriodRowFields, hasFreePeriod, largerFreePeriod, type FreePeriod } from "@/lib/free-period"
 import { MEMBERSHIPS, membershipLabelList, membershipsIncluding, type MembershipKey } from "@/lib/memberships"
 import { validateReferralCodeForEvent, type ReferralCodeData } from "@/lib/referral-validation"
 import { REFERRAL_NOT_FOR_SELECTION_MESSAGE, referralCoversTicket, referralEligibleSubtotal } from "@/lib/referral-ticket-scope"
@@ -722,8 +723,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			currency: string
 			priceId: string
 			interval: string
-			/** Free months granted by a referral code. Present means this line was NOT charged. */
+			/**
+			 * The free period — `trialMonths` OR `trialDays` (`src/lib/free-period.ts`). Present means
+			 * this line was NOT charged. Sources: the ticket, a referral code (Premium), or Concierge's
+			 * 14-day first-timer default.
+			 */
 			trialMonths?: number
+			trialDays?: number
 			/** What it renews at once the free months run out — `amount` is 0 on those. */
 			renewalAmount?: number
 			/**
@@ -816,7 +822,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 				// Free months the HOST put on the ticket. Read from the EVENT record for exactly
 				// the same reason as the interval: a crafted body must not be able to award itself
 				// a free year of a membership the host never gave away.
-				const ticketFreeMonths = ticketMembershipFreeMonths(bundledTicket as any)
+				const ticketFreePeriod = ticketMembershipFreePeriod(bundledTicket as any)
+				// Concierge's 14-day default is for FIRST-TIME members only — asked of Stripe across every
+				// customer with this email (SelectMember's sales live on the same account). Only asked when
+				// Concierge is actually being sold on this order.
+				const conciergeFirstTime =
+					stillOwed.includes("concierge") && !orderUpgrades.some((u) => u.key === "concierge")
+						? !(await hasEverHadMembershipByEmail(user.email, "concierge"))
+						: false
 
 				for (const key of stillOwed) {
 					// A recurring price can't be a line item in payment mode, hence the inline
@@ -855,17 +868,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 					// An upgrader pays the yearly price — free months are a welcome offer for NEW
 					// members, never for someone already paying (CEO, 2026-10-19).
 					const upgrade = orderUpgrades.find((u) => u.key === key)
-					const freeMonths = upgrade
-						? 0
-						: resolveFreeMonthsForKey(key, ticketFreeMonths, referralCoversKey ? referralCodeData?.freeMembershipMonths || 0 : 0)
+					const freePeriod: FreePeriod = upgrade
+						? {}
+						: resolveFreePeriodForKey(key, ticketFreePeriod, referralCoversKey ? referralCodeData?.freeMembershipMonths || 0 : 0, { conciergeFirstTime })
+					const isFree = hasFreePeriod(freePeriod)
 
 					membershipLines.push({
 						key,
-						amount: freeMonths > 0 ? 0 : price.unit_amount / 100,
+						amount: isFree ? 0 : price.unit_amount / 100,
 						currency: price.currency || "usd",
 						priceId: price.id,
 						interval: price.recurring?.interval || "month",
-						...(freeMonths > 0 ? { trialMonths: freeMonths, renewalAmount: price.unit_amount / 100 } : {}),
+						...(isFree ? { ...freePeriodRowFields(freePeriod), renewalAmount: price.unit_amount / 100 } : {}),
 						...(upgrade
 							? { upgradeFrom: { subscriptionId: upgrade.subscriptionId, customerId: upgrade.customerId, paidThrough: upgrade.paidThrough } }
 							: {}),
@@ -882,7 +896,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 							// A trial line is charged nothing today, so it must not appear as a line
 							// item at all — a $0 line item is rejected by Stripe, and charging it
 							// would defeat the offer.
-							...membershipLines.filter((line) => !line.trialMonths).map((line) => ({
+							...membershipLines.filter((line) => !hasFreePeriod(freePeriodFromRow(line))).map((line) => ({
 								quantity: 1,
 								price_data: {
 									currency: line.currency,
@@ -923,8 +937,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		// `payment_intent_data` on it and no PaymentIntent behind it, which fulfilment then
 		// discards as "not-payable" — a completed checkout with no booking and no log. The two
 		// branches below are the two ways an order can reach $0, and they need different things.
-		const chargeableMembershipLines = membershipLines.filter((line) => !line.trialMonths)
-		const trialOnlyMembershipLines = membershipLines.filter((line) => line.trialMonths)
+		const chargeableMembershipLines = membershipLines.filter((line) => !hasFreePeriod(freePeriodFromRow(line)))
+		const trialOnlyMembershipLines = membershipLines.filter((line) => hasFreePeriod(freePeriodFromRow(line)))
 		const nothingToCharge = chargePricing.total === 0 && chargeableMembershipLines.length === 0
 
 		// A free ticket whose membership is ALSO free for a while: nothing is charged today, but a
@@ -942,7 +956,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 		// what explains why a card is being asked for.
 		if (nothingToCharge && trialOnlyMembershipLines.length > 0) {
 			const trialKeys = trialOnlyMembershipLines.map((line) => line.key)
-			const trialMonths = Math.max(...trialOnlyMembershipLines.map((line) => Number(line.trialMonths) || 0))
+			// The longest free period on the order (months or days) — the date the text names.
+			const longestFreePeriod = trialOnlyMembershipLines.reduce<FreePeriod>((best, line) => largerFreePeriod(best, freePeriodFromRow(line)), {})
 			// Setup mode shows the buyer a bare "Save payment information" form: no line items, no
 			// order summary, no price anywhere on the page. Everything they are agreeing to has to
 			// be in this text, so it states the same three things the ticket card and the checkout
@@ -950,8 +965,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 			//
 			// Calendar months, matching `trialEndsOn` and the `trial_end` the subscription is
 			// actually created with, so the date here is the date they are really billed on.
-			const trialEndsAt = new Date()
-			trialEndsAt.setMonth(trialEndsAt.getMonth() + trialMonths)
+			const trialEndsAt = freePeriodEndsAt(longestFreePeriod)
 			const freeUntil = trialEndsAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
 			// One "then" per membership, at the rate each actually renews at — a ticket selling two
 			// must not quote one price for both.
@@ -1127,10 +1141,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 						? {
 							custom_text: {
 								submit: {
+									// A membership on a free period is not in the hold — it starts free
+									// on approval — so it is named apart from what the card covers.
 									message: chargesMembership
-										? `You won't be charged now. We'll hold your ticket and the first period of ${membershipLabelList(
-											membershipLines.map((l) => l.key),
-										)} on your card, and only charge you — and start your membership — if the host approves. The hold is released automatically if your request is declined.`
+										? `You won't be charged now. We'll hold your ticket${chargeableMembershipLines.length
+											? ` and the first period of ${membershipLabelList(chargeableMembershipLines.map((l) => l.key))}`
+											: ""} on your card, and only charge you — and start your membership — if the host approves.${trialOnlyMembershipLines.length
+											? ` ${trialOnlyMembershipLines
+												.map((l) => `${MEMBERSHIPS[l.key].label} starts free for ${freePeriodLabel(freePeriodFromRow(l))}`)
+												.join(" and ")}.`
+											: ""} The hold is released automatically if your request is declined.`
 										: "You won't be charged now. We'll place a temporary hold on your card and only charge you if the host approves your request. Holds are released automatically if your request is declined.",
 								},
 							},

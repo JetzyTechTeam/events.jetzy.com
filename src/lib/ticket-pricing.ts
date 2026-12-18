@@ -61,6 +61,8 @@ export type RecurringCharge = {
 	 * follows hides the charge rather than explaining it.
 	 */
 	trialMonths?: number
+	/** Free DAYS instead of months (Concierge's 14-day default) — same meaning as `trialMonths`. */
+	trialDays?: number
 	/**
 	 * This membership REPLACES a subscription on a shorter period (monthly → yearly). The billing
 	 * period it replaced, and when the new period begins (the old one's paid time ends) — so the
@@ -94,7 +96,7 @@ const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
  * `dueToday` past what Stripe actually charges, which is the one number a buyer checks.
  */
 export const recurringTotal = (recurring?: RecurringCharge[] | null): number =>
-	round2((recurring || []).reduce((sum, r) => sum + (r.trialMonths ? 0 : Number(r.amount) || 0), 0))
+	round2((recurring || []).reduce((sum, r) => sum + (r.trialMonths || r.trialDays ? 0 : Number(r.amount) || 0), 0))
 
 export type BuildPricingInput = {
 	/** Sum of price x quantity before any discount. */

@@ -2,6 +2,14 @@
 
 For the mobile app / backend, which writes to the same `events` collection this portal does.
 
+**Revision 13 (2026-12-18).** **Full Concierge is 14 days free for first-time members** (CEO,
+matching selectmember.jetzy.com). On a ticket selling Concierge where the host set no free period,
+a buyer who has **never** had Concierge gets 14 days free; a returning member pays from the start.
+Hosts can also choose **"14 days"** as a ticket's free period — new field **`membershipFreeDays`**
+(Number, no default), which is exclusive with `membershipFreeMonths`. Premium, referral codes and
+upgraders are unchanged. See **§6a.1**. The booking side (`trialDays` on membership rows) is in
+`BOOKING_FLOW.md` Revision 4.
+
 **Revision 12 (2026-11-28).** The bid box has **no slider** any more (CEO). The guest types
 their bid in the amount box, under "Name your price", and `−` / `+` still move it by $5. Nothing
 about the data or the checkout changed. See §15.2. `BID_STEP`, `BID_SLIDER_MULTIPLE` and
@@ -584,6 +592,69 @@ per event — buying two Premium tickets doesn't touch their Concierge allowance
 to do with `membershipFreeMonths`; it exists to stop one person collecting the membership many
 times over on one event. Mentioned here only so it isn't mistaken for a limit on the free-months
 field itself, which has its own independent cap (`MAX_MEMBERSHIP_FREE_MONTHS = 12`, per ticket).
+
+### 6a.1 NEW (Revision 13) — free DAYS, and Concierge's 14-day default
+
+A free period is now **months OR days**, never both. `resolveFreeMonthsForKey` above is replaced
+by `resolveFreePeriodForKey` (web: `src/lib/premium-bundle.ts`; pure helpers in
+`src/lib/free-period.ts`).
+
+**New ticket field**
+
+```jsonc
+"membershipFreeDays": 14   // integer 0–90. Absent/0 = none. The host form offers only 14 today.
+```
+
+- **Exclusive with `membershipFreeMonths`.** A write that sets one unit to a positive value writes
+  the other as `0`. If a stored ticket somehow has both, **months win**.
+- Preserve-on-omit exactly like `membershipFreeMonths` (§4): omitted keeps the stored value, `0`
+  clears it. Bid tickets never carry it (strip it like the other membership fields).
+- Admin-only, like every membership option (§6 rule 0).
+
+**Resolver — use exactly this logic**
+
+```js
+const MAX_FREE_DAYS = 90
+const CONCIERGE_DEFAULT_FREE_DAYS = 14
+
+// { months } | { days } | {}
+function ticketMembershipFreePeriod(ticket) {
+  const m = Math.floor(Number(ticket.membershipFreeMonths))
+  if (Number.isFinite(m) && m > 0) return { months: Math.min(m, 12) }
+  const d = Math.floor(Number(ticket.membershipFreeDays))
+  if (Number.isFinite(d) && d > 0) return { days: Math.min(d, MAX_FREE_DAYS) }
+  return {}
+}
+
+// The free period ENDS at: months = calendar months (Jan 31 + 1 month = Feb 28), days = +N days.
+// "Larger" means the later end date.
+function resolveFreePeriodForKey(key, ticketPeriod, referralMonths, { conciergeFirstTime }) {
+  let best = ticketPeriod
+  if (key === "premium" && referralMonths > 0) best = larger(best, { months: referralMonths })
+  if (key === "concierge" && conciergeFirstTime) best = larger(best, { days: CONCIERGE_DEFAULT_FREE_DAYS })
+  return best
+}
+```
+
+**`conciergeFirstTime`** — decided by the SERVER at checkout, from the checkout email: search
+Stripe for every customer with that email (the account is shared with selectmember.jetzy.com) and
+check whether any ever had a Concierge subscription. None = first time. If Stripe can't be
+reached, treat it as first time. It is `false` for an **upgrader** (monthly → yearly Concierge,
+§6b rule 7 — they pay, no free time) and irrelevant for a buyer who already holds Concierge (not
+charged at all).
+
+**Consequences**
+
+- Best offer wins, never stacks: a host's 1 or 3 months beats the 14 days; a host's 14 days equals
+  the default.
+- Referral-code months stay **Premium-only**. Premium gets **no** default.
+- A first-time buyer of a FREE Concierge ticket now pays $0 today — the order goes the same way as
+  "free ticket + free months" (§7: a card is still collected so the membership can renew).
+
+**What a buyer sees** (the app's disclosure, §14) when the email is not yet known: Concierge with
+no host period → *"14 days free for new members, then $595/year"*. Once the email is known, the web
+asks `POST /api/premium/check-email`, which now also returns `conciergeFirstTime`, and shows
+either *"Free for 14 days, then $595.00/year"* or the full price.
 
 ---
 

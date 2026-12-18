@@ -27,6 +27,7 @@ import {
 	type MembershipKey,
 } from "@/lib/memberships"
 import { AUTH_HOLD_DAYS } from "@/lib/ticket-approval"
+import { CONCIERGE_DEFAULT_FREE_DAYS, MAX_FREE_DAYS, freePeriodLabel, hasFreePeriod, largerFreePeriod, normalizeFreePeriod, type FreePeriod } from "@/lib/free-period"
 
 export type BundleTicketLike = {
 	_id?: unknown
@@ -42,6 +43,8 @@ export type BundleTicketLike = {
 	membershipInterval?: string | null
 	/** Free months the HOST gives on every membership this ticket sells. Undefined means none. */
 	membershipFreeMonths?: number | null
+	/** Free DAYS instead of months (e.g. 14). Never live together with months. Undefined means none. */
+	membershipFreeDays?: number | null
 	requireApproval?: boolean
 	price?: number | string
 	isSelected?: boolean
@@ -109,6 +112,18 @@ export const MAX_MEMBERSHIP_FREE_MONTHS = 12
 export const ticketMembershipFreeMonths = (ticket?: BundleTicketLike | null): number => {
 	const raw = Math.floor(Number(ticket?.membershipFreeMonths))
 	return Number.isFinite(raw) && raw > 0 ? Math.min(raw, MAX_MEMBERSHIP_FREE_MONTHS) : 0
+}
+
+/**
+ * The ticket's free period — months OR days. THE resolver now; never read `membershipFreeMonths`
+ * or `membershipFreeDays` directly. Months win if a record somehow holds both (writes clear the
+ * other unit — `event-tickets.ts`). Undefined = none.
+ */
+export const ticketMembershipFreePeriod = (ticket?: BundleTicketLike | null): FreePeriod => {
+	const months = ticketMembershipFreeMonths(ticket)
+	if (months > 0) return { months }
+	const days = Math.floor(Number(ticket?.membershipFreeDays))
+	return Number.isFinite(days) && days > 0 ? { days: Math.min(days, MAX_FREE_DAYS) } : {}
 }
 
 /** Resolve by ticket id, for callers holding only an id. */
@@ -196,6 +211,36 @@ export const selectionMembershipFreeMonths = (tickets?: BundleTicketLike[] | nul
  */
 export const resolveFreeMonthsForKey = (key: MembershipKey, ticketMonths: number, referralMonths: number): number =>
 	Math.max(Number(ticketMonths) || 0, key === "premium" ? Number(referralMonths) || 0 : 0)
+
+/** The selection's free period — same first-bundled-ticket rule as `selectionMembershipFreeMonths`. */
+export const selectionMembershipFreePeriod = (tickets?: BundleTicketLike[] | null): FreePeriod =>
+	ticketMembershipFreePeriod((tickets || []).find((t) => isLive(t) && ticketIncludesMembership(t)))
+
+/**
+ * The free period of THIS membership on THIS order — the single combine rule, in months OR days.
+ *
+ * Candidates, best (longest) wins, never stacked:
+ *   - the TICKET's own period (host-set; applies to every membership the ticket sells);
+ *   - a REFERRAL CODE's months — Premium only, unchanged;
+ *   - CONCIERGE's standing 14 days for a FIRST-TIME Concierge member (CEO, 2026-12-18 — the same
+ *     offer selectmember.jetzy.com makes). `conciergeFirstTime` is decided on the server from
+ *     Stripe (`hasEverHadMembership`) and handed to the preview by `/api/premium/check-email`;
+ *     unknown (no email yet) counts as NOT first-time, so nothing is promised that checkout won't give.
+ *
+ * Upgraders (monthly → yearly Concierge) never reach this: callers give them nothing.
+ * Used by `api/checkout` and `EventCheckoutModel`, so the preview and the charge are one answer.
+ */
+export function resolveFreePeriodForKey(
+	key: MembershipKey,
+	ticketPeriod: FreePeriod | null | undefined,
+	referralMonths: number,
+	opts: { conciergeFirstTime?: boolean } = {},
+): FreePeriod {
+	let best = normalizeFreePeriod(ticketPeriod)
+	if (key === "premium" && Number(referralMonths) > 0) best = largerFreePeriod(best, { months: Number(referralMonths) })
+	if (key === "concierge" && opts.conciergeFirstTime) best = largerFreePeriod(best, { days: CONCIERGE_DEFAULT_FREE_DAYS })
+	return hasFreePeriod(best) ? best : {}
+}
 
 /**
  * What does this order have to charge for?
@@ -351,10 +396,12 @@ export const freeMonthsLabel = (months: number): string => `${months} month${mon
  * instead of converting. The host is choosing an order that collects card details and takes no
  * money, and that reads as a contradiction until it is spelled out.
  */
-export const bundleFreeTrialTicketNotice = (keys: MembershipKey[], months: number): string =>
-	`This ticket is free and the first ${freeMonthsLabel(months)} of ${membershipLabelList(keys) || "the membership"} ${
-		months === 1 ? "is" : "are"
+export const bundleFreeTrialTicketNotice = (keys: MembershipKey[], period: FreePeriod | number): string => {
+	const p = normalizeFreePeriod(typeof period === "number" ? { months: period } : period)
+	return `This ticket is free and the first ${freePeriodLabel(p)} of ${membershipLabelList(keys) || "the membership"} ${
+		p.months === 1 || p.days === 1 ? "is" : "are"
 	} free too, so nothing is charged at checkout — but non-members are still taken to Stripe to save a card, or the membership would stop instead of renewing. Members already holding it register instantly.`
+}
 
 /**
  * How many membership-bundled tickets one person may buy for a single event.

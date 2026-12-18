@@ -3163,6 +3163,51 @@ them on the ticket so every buyer gets them — and reporting all of those as gi
 said the whole product was being handed out. The campaign behind any trial stays attributable
 through `referralCode` / `inviteCode` on the same row.
 
+### Part C — Concierge: 14 days free for first-time members, and free DAYS (2026-12-18)
+
+The CEO moved Jetzy Select Concierge to a 14-day free trial on selectmember.jetzy.com. Here
+Concierge is sold only on tickets, so a ticket selling Concierge now gives **14 days free to a
+buyer who has never had Concierge**, when the host set no free period. Hosts can also pick
+"14 days" on a ticket. Premium, referral codes (still Premium-only), upgraders (monthly → yearly:
+they pay) and existing members are unchanged.
+
+**A free period is months OR days.** `src/lib/free-period.ts` (pure): `FreePeriod {months?, days?}`,
+`normalizeFreePeriod` (months win if both), `hasFreePeriod`, `freePeriodEndsAt` (calendar months
+with the end-of-month clamp = `dayjs().add(n, "month")`; days = +N), `freePeriodLabel` ("14 days" /
+"1 month"), `largerFreePeriod` (by end date), `freePeriodFromRow` / `freePeriodRowFields` (read /
+write `trialMonths` | `trialDays` on lines and rows). Constants `CONCIERGE_DEFAULT_FREE_DAYS = 14`,
+`TICKET_FREE_DAY_OPTIONS = [14]`, `MAX_FREE_DAYS = 90`.
+
+**The rule** is `resolveFreePeriodForKey(key, ticketPeriod, referralMonths, { conciergeFirstTime })`
+in `lib/premium-bundle.ts` (`resolveFreeMonthsForKey` stays for the referral text only). Larger
+offer wins, never stacks. `ticketMembershipFreePeriod(ticket)` reads the ticket.
+
+**First time** is decided on the server from the checkout email: `hasEverHadMembershipByEmail`
+(`lib/premium.ts`) searches every Stripe customer with that email (the account is shared with
+SelectMember) for any past Concierge subscription. Stripe down = first time (fails open).
+`api/checkout` computes it only when Concierge is still owed and is not an upgrade;
+`/api/premium/check-email` returns it as `conciergeFirstTime` so the checkout modal says exactly
+what checkout charges. The ticket card, before the email is known, says "14 days free for new
+members".
+
+**Ticket field `membershipFreeDays`** (no default, 0–90, preserve-on-omit in `event-tickets.ts`;
+a positive value for one unit writes the other as 0). Zod in create / update / tickets routes,
+copied by clone, stripped from bids. Host control: `TicketMembershipToggles` "Free period" select
+(None / 14 days / 1–12 months), wired through `TicketEditorModal`, manage's two seeds and
+`HostedEvents`.
+
+**Plumbing:** every `trialMonths` became "months or days": checkout lines + session metadata,
+`checkout-fulfillment` (rows, purchase records, welcome email), `approve.ts`, booking rows
+(`payment.memberships[].trialDays`), `membership_purchases.trialDays`, `startMembershipSubscription`
+(`trial_end` = now + days), `send-grid` wording, `booking-membership-display`, `ticket-pricing`
+`dueToday`, the membership report ("Free Days" CSV column; growth page "(N days)"). An approval
+hold covers the ticket only; the Stripe page says "Full Concierge Membership starts free for
+14 days".
+
+Tested 2026-12-18 (Stripe test mode): new email → hold $10 ticket only, approve → subscription
+trialing exactly 14 days at $595/yr with card, booking + purchase `trialDays: 14`; returning email
+→ $605 held, no trial. Mobile contract: `TICKET_SCHEMA.md` Rev 13 §6a.1, `BOOKING_FLOW.md` Rev 4.
+
 ---
 
 ## The plan card commits to one price, and a typo can't take the offer away (2026-09-12)

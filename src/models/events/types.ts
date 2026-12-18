@@ -39,6 +39,7 @@ export interface IEventTicket {
 	 * means none. Resolve with `ticketMembershipFreeMonths()`, never directly.
 	 */
 	membershipFreeMonths?: number
+	membershipFreeDays?: number
 	/** @deprecated Superseded by `memberships`; still the fallback for tickets saved before it. */
 	includesPremium?: boolean
 	_id: Types.ObjectId
@@ -206,6 +207,8 @@ export interface IBookingMembership {
 	interval?: string
 	/** Free months granted by a referral code. Present means the first period was NOT charged. */
 	trialMonths?: number
+	/** Free DAYS instead of months (Concierge's 14-day default). Never both. */
+	trialDays?: number
 	/**
 	 * What this membership renews at once the free months run out.
 	 *
